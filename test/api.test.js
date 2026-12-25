@@ -507,7 +507,9 @@ test('后台修改密码：改完旧密码作废、新密码生效，库里只�
       body: JSON.stringify({ newPassword: 'new-secret-1' }),
     });
     assert.equal(r1.status, 200);
-    assert.equal((await r1.json()).tokenSource, 'db');
+    const changed = await r1.json();
+    assert.equal(changed.tokenSource, 'db');
+    assert.equal(typeof changed.updatedAt, 'number');
 
     // 旧令牌（默认 awalink）作废
     assert.equal((await fetch(`${s.base}/api/admin/links`, { headers: hdr('awalink') })).status, 401);
@@ -518,6 +520,7 @@ test('后台修改密码：改完旧密码作废、新密码生效，库里只�
     const listing = await ok.json();
     assert.equal(listing.tokenSource, 'db');
     assert.equal(listing.usingDefaultToken, false);
+    assert.equal(typeof listing.adminPasswordUpdatedAt, 'number');
 
     // /api/meta 也变成 db 来源（登录页提示用）
     const metaAfter = await (await fetch(`${s.base}/api/meta`)).json();

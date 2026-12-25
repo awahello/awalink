@@ -431,11 +431,13 @@ export function createApp({ config, store, now = Date.now }) {
         };
       });
       const state = adminState(config, store);
+      const hashRow = store.getSettingRow(SETTING_ADMIN_TOKEN);
       return sendJson(res, 200, {
         stats: store.stats(t),
         links,
         usingDefaultToken: state.source === 'default',
         tokenSource: state.source, // default / env / db
+        adminPasswordUpdatedAt: hashRow ? hashRow.updatedAt : null, // 后台密码最后修改时间（毫秒）
       }, {}, head);
     }
 
@@ -483,7 +485,8 @@ export function createApp({ config, store, now = Date.now }) {
         return sendJson(res, 500, { error: 'password_save_failed', message: '密码保存后校验失败，请重试；还不行就看容器日志' });
       }
       console.log('[awalink] 管理密码已在后台修改（新密码立即生效，旧密码作废）');
-      return sendJson(res, 200, { ok: true, tokenSource: 'db' });
+      const row = store.getSettingRow(SETTING_ADMIN_TOKEN);
+      return sendJson(res, 200, { ok: true, tokenSource: 'db', updatedAt: row ? row.updatedAt : t });
     }
 
     // 其余 /api/* → JSON 404

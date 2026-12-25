@@ -78,18 +78,18 @@
         <div class="row">
           <label class="field">
             <span>新密码（6 ~ 128 个字符）</span>
-            <input id="new-password" type="password" autocomplete="new-password" maxlength="128" placeholder="输入新密码">
+            <input id="new-password" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" placeholder="输入新密码（明文显示，方便核对）">
           </label>
           <label class="field">
             <span>再输一遍</span>
-            <input id="new-password2" type="password" autocomplete="new-password" maxlength="128" placeholder="确认新密码">
+            <input id="new-password2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" placeholder="再输一遍新密码">
           </label>
         </div>
         <p class="form-error" id="password-error" role="alert" hidden></p>
         <p class="form-ok" id="password-ok" hidden></p>
         <button class="btn" id="password-submit" type="submit">修改密码</button>
       </form>
-      <p class="form-note">密码只存哈希在服务器数据库里，改完立刻生效、旧密码作废。忘了密码：在服务器上设 <code>RESET_ADMIN_PASSWORD=1</code> 重启一次即可重置。</p>
+      <p class="form-note">密码只存哈希在服务器数据库里，改完立刻生效、旧密码作废。输入框是明文显示（避免浏览器密码管理器自动填入随机强密码）。忘了密码：在服务器上设 <code>RESET_ADMIN_PASSWORD=1</code> 重启一次即可重置。</p>
     </div>
   </section>
 

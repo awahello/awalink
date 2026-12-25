@@ -65,11 +65,15 @@
     if (message) els.passwordOk.hidden = true;
   }
 
-  /** 当前生效的密码来源，写进「修改管理密码」卡片上 */
-  function renderTokenSource(tokenSource) {
-    if (tokenSource === 'db') els.tokenSourceNote.textContent = '当前密码：你在后台设置的密码';
-    else if (tokenSource === 'env') els.tokenSourceNote.textContent = '当前密码：由环境变量 ADMIN_TOKEN 指定';
-    else els.tokenSourceNote.textContent = '当前密码：默认令牌 awalink（建议尽快改掉）';
+  /** 当前生效的密码来源，写进「修改管理密码」卡片上（带后台密码最后修改时间） */
+  function renderTokenSource(tokenSource, updatedAt) {
+    if (tokenSource === 'db') {
+      els.tokenSourceNote.textContent = `当前密码：你在后台设置的密码${updatedAt ? `（最后修改：${fmtTime(updatedAt)}）` : ''}`;
+    } else if (tokenSource === 'env') {
+      els.tokenSourceNote.textContent = '当前密码：由环境变量 ADMIN_TOKEN 指定';
+    } else {
+      els.tokenSourceNote.textContent = '当前密码：默认令牌 awalink（建议尽快改掉）';
+    }
   }
 
   function statusLabel(status) {
@@ -233,7 +237,7 @@
       renderRows(data.links);
       // 用的是默认令牌 → 顶部亮警告，提醒去 .env 改 ADMIN_TOKEN
       els.defaultWarn.hidden = !data.usingDefaultToken;
-      renderTokenSource(data.tokenSource);
+      renderTokenSource(data.tokenSource, data.adminPasswordUpdatedAt);
       els.panel.hidden = false;
       els.gate.hidden = true;
     } catch (err) {
@@ -302,7 +306,7 @@
     els.passwordSubmit.disabled = true;
     els.passwordSubmit.textContent = '修改中…';
     try {
-      await api('/api/admin/password', {
+      const data = await api('/api/admin/password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword: next }),
@@ -312,10 +316,19 @@
       try { sessionStorage.setItem(TOKEN_KEY, next); } catch { /* 忽略 */ }
       els.newPassword.value = '';
       els.newPassword2.value = '';
-      els.passwordOk.textContent = '已修改：旧密码立刻作废，下次进入请用新密码。';
+      const when = data.updatedAt ? fmtTime(data.updatedAt) : '';
+
+      // 立刻拿新密码再请求一次：确认「新密码真的能登录」（不只相信接口返回 200）
+      const check = await fetch('/api/admin/links?limit=1', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+      if (!check.ok) {
+        showPasswordError(`⚠ 服务端已保存新密码${when ? `（${when}）` : ''}，但马上用新密码请求返回 ${check.status} —— 请把这条信息和容器日志发给开发者`);
+        return;
+      }
+
+      els.passwordOk.textContent = `已修改，并用新密码验证通过${when ? `（最后修改 ${when}）` : ''}；旧密码已作废。`;
       els.passwordOk.hidden = false;
       els.defaultWarn.hidden = true;
-      renderTokenSource('db');
+      renderTokenSource('db', data.updatedAt);
       els.serverHint.textContent = '服务端当前密码：后台「修改管理密码」设置的密码';
       refreshServerHint();
     } catch (err) {

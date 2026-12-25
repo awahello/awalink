@@ -188,6 +188,7 @@ docker compose exec awalink node src/admin-cli.js reset
 | 来源是 `default`（改完怎么又回默认了） | `.env` 里 `RESET_ADMIN_PASSWORD=1` 没去掉（每次重启都重置）；或者数据卷被重建过（`docker compose down -v` / 换了目录名 / 1Panel 里新建了编排） |
 | 来源是 `db`，但你输的是 `.env` 里 `ADMIN_TOKEN` 的值 | 后台改过密码后**以后台密码为准**，`ADMIN_TOKEN` 不生效（启动横幅会提示）→ 用后台密码登录，或 `admin-cli.js reset` 清掉后台密码 |
 | 启动横幅版本号不是最新的 | 升级没加 `--build`，容器还是旧镜像：`docker compose up -d --build` |
+| 网页改完密码提示什么？ | 成功会显示「已修改，并用新密码验证通过（最后修改 HH:MM:SS）」——页面会立刻拿新密码再请求一次确认；显示红字就把红字发给开发者。输入框是明文显示，别让浏览器密码管理器自动填 |
 | 输对了还是 401 | 看有没有大小写 / 复制带了不可见字符；用 `admin-cli.js set-password` 重设一个简单的再试 |
 
 ### 两个贴心细节
