@@ -17,11 +17,20 @@
     gateError: $('gate-error'),
     gateSubmit: $('gate-submit'),
     panel: $('panel'),
+    defaultWarn: $('default-token-warn'),
     stats: $('stats'),
     rows: $('rows'),
     adminError: $('admin-error'),
     refreshBtn: $('refresh-btn'),
     logoutBtn: $('logout-btn'),
+    // 修改密码
+    passwordForm: $('password-form'),
+    newPassword: $('new-password'),
+    newPassword2: $('new-password2'),
+    passwordError: $('password-error'),
+    passwordOk: $('password-ok'),
+    passwordSubmit: $('password-submit'),
+    tokenSourceNote: $('token-source-note'),
   };
 
   let token = '';
@@ -47,6 +56,19 @@
   function showAdminError(message) {
     els.adminError.textContent = message;
     els.adminError.hidden = !message;
+  }
+
+  function showPasswordError(message) {
+    els.passwordError.textContent = message;
+    els.passwordError.hidden = !message;
+    if (message) els.passwordOk.hidden = true;
+  }
+
+  /** 当前生效的密码来源，写进「修改管理密码」卡片上 */
+  function renderTokenSource(tokenSource) {
+    if (tokenSource === 'db') els.tokenSourceNote.textContent = '当前密码：你在后台设置的密码';
+    else if (tokenSource === 'env') els.tokenSourceNote.textContent = '当前密码：由环境变量 ADMIN_TOKEN 指定';
+    else els.tokenSourceNote.textContent = '当前密码：默认令牌 awalink（建议尽快改掉）';
   }
 
   function statusLabel(status) {
@@ -145,11 +167,16 @@
       });
       tdCode.appendChild(copyBtn);
 
-      // 目标地址（纯文本，title 里看完整）
+      // 目标域名（隐私：接口只给域名，不给完整地址；失效后为空 = 已清除）
       const tdTarget = document.createElement('td');
       tdTarget.className = 'target-cell';
-      tdTarget.textContent = link.target;
-      tdTarget.title = link.target;
+      if (link.targetHost) {
+        tdTarget.textContent = link.targetHost;
+        tdTarget.title = link.targetHost;
+      } else {
+        tdTarget.textContent = '（已清除）';
+        tdTarget.classList.add('target-empty');
+      }
 
       // 状态
       const tdStatus = document.createElement('td');
@@ -203,6 +230,9 @@
       const data = await api('/api/admin/links?limit=200');
       renderStats(data.stats);
       renderRows(data.links);
+      // 用的是默认令牌 → 顶部亮警告，提醒去 .env 改 ADMIN_TOKEN
+      els.defaultWarn.hidden = !data.usingDefaultToken;
+      renderTokenSource(data.tokenSource);
       els.panel.hidden = false;
       els.gate.hidden = true;
     } catch (err) {
@@ -214,7 +244,12 @@
         els.gate.hidden = false;
         showGateError('管理令牌不正确');
       } else if (err.status === 403) {
-        showGateError('服务端未设置 ADMIN_TOKEN，管理接口已关闭');
+        showGateError('管理接口已关闭（ADMIN_TOKEN=off）');
+        els.panel.hidden = true;
+        els.gate.hidden = false;
+      } else if (err.status === 429) {
+        // 令牌猜错太多次被限流
+        showGateError(err.message || '尝试太频繁，请稍后再试');
         els.panel.hidden = true;
         els.gate.hidden = false;
       } else {
@@ -248,13 +283,62 @@
 
   els.refreshBtn.addEventListener('click', () => { showAdminError(''); loadLinks(); });
 
+  // ---------- 修改管理密码 ----------
+  els.passwordForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    showPasswordError('');
+    els.passwordOk.hidden = true;
+
+    const next = els.newPassword.value.trim();
+    const again = els.newPassword2.value.trim();
+    if (next.length < 6 || next.length > 128) return showPasswordError('新密码长度需为 6 ~ 128 个字符');
+    if (/\s/.test(next)) return showPasswordError('新密码里不能有空格');
+    if (next !== again) return showPasswordError('两次输入的新密码不一样');
+
+    els.passwordSubmit.disabled = true;
+    els.passwordSubmit.textContent = '修改中…';
+    try {
+      await api('/api/admin/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newPassword: next }),
+      });
+      // 改成功：本页立刻换成新密码，后面继续用新密码请求
+      token = next;
+      try { sessionStorage.setItem(TOKEN_KEY, next); } catch { /* 忽略 */ }
+      els.newPassword.value = '';
+      els.newPassword2.value = '';
+      els.passwordOk.textContent = '已修改：旧密码立刻作废，下次进入请用新密码。';
+      els.passwordOk.hidden = false;
+      els.defaultWarn.hidden = true;
+      renderTokenSource('db');
+    } catch (err) {
+      if (err.status === 401) {
+        // 当前令牌已经不对了（比如别处改过密码）：回登录页
+        token = '';
+        try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* 忽略 */ }
+        els.panel.hidden = true;
+        els.gate.hidden = false;
+        showGateError('令牌已失效，请重新登录');
+      } else {
+        showPasswordError(err.message || '修改失败');
+      }
+    } finally {
+      els.passwordSubmit.disabled = false;
+      els.passwordSubmit.textContent = '修改密码';
+    }
+  });
+
   els.logoutBtn.addEventListener('click', () => {
     token = '';
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* 忽略 */ }
     els.panel.hidden = true;
     els.gate.hidden = false;
+    els.defaultWarn.hidden = true;
     els.rows.textContent = '';
     els.stats.textContent = '';
+    showPasswordError('');
+    els.passwordOk.hidden = true;
   });
 
   // ---------- 启动：有存着的令牌就自动进入 ----------

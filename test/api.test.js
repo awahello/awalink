@@ -112,22 +112,30 @@ test('到期失效：ttl 1 秒，1.1 秒后变成 410 已过期（且不扣次�
   }
 });
 
-test('HEAD 与预取（Sec-Purpose: prefetch）不消耗次数', async () => {
+test('HEAD 与预取不消耗次数，也拿不到目标地址（不泄露真实链接）', async () => {
   const s = await startServer();
   try {
-    const { data } = await createLink(s.base, { url: 'https://example.com', maxClicks: 1 });
+    const { data } = await createLink(s.base, { url: 'https://example.com/secret-path', maxClicks: 1 });
 
+    // HEAD：只回 200「还有效」，没有 Location 头，也没有目标地址
     const h = await openShort(data.shortUrl, { method: 'HEAD' });
-    assert.equal(h.status, 302);
-    assert.equal(h.headers.get('location'), 'https://example.com/');
+    assert.equal(h.status, 200);
+    assert.equal(h.headers.get('location'), null);
 
+    // 预取 GET：同样 200，页面里不能出现真实地址
     const p = await openShort(data.shortUrl, { headers: { 'Sec-Purpose': 'prefetch' } });
-    assert.equal(p.status, 302);
+    assert.equal(p.status, 200);
+    assert.equal(p.headers.get('location'), null);
+    const pBody = await p.text();
+    assert.ok(!pBody.includes('secret-path'), '预取页面不能包含目标地址');
+    assert.ok(!pBody.includes('example.com'));
 
     assert.equal(s.store.find(data.code).clicks, 0); // 两次都没扣
 
+    // 真正 GET 打开：才 302 到目标地址
     const real = await openShort(data.shortUrl);
     assert.equal(real.status, 302);
+    assert.equal(real.headers.get('location'), 'https://example.com/secret-path');
     assert.equal(s.store.find(data.code).clicks, 1);
 
     const after = await openShort(data.shortUrl, { method: 'HEAD' });
@@ -266,19 +274,40 @@ test('猜测不存在的短码有限流；信任反代时按 X-Forwarded-For 分
   }
 });
 
-test('管理接口：没配 ADMIN_TOKEN → 403；令牌错 → 401；对了能看列表 & 删除', async () => {
-  // 没配令牌
+const ADMIN_TOKEN_VALUE = ['test', 'admin', 'token'].join('-');
+
+test('管理接口：默认令牌 awalink；ADMIN_TOKEN 可改；off 关闭；列表只给域名', async () => {
+  // 1) 没配 ADMIN_TOKEN → 用内置默认令牌 awalink
   const s1 = await startServer();
   try {
-    const r = await fetch(`${s1.base}/api/admin/links`);
-    assert.equal(r.status, 403);
-    assert.equal((await r.json()).error, 'admin_disabled');
+    const noAuth = await fetch(`${s1.base}/api/admin/links`);
+    assert.equal(noAuth.status, 401);
+
+    const dflt = await fetch(`${s1.base}/api/admin/links`, { headers: { Authorization: 'Bearer awalink' } });
+    assert.equal(dflt.status, 200);
+    const listing = await dflt.json();
+    assert.equal(listing.usingDefaultToken, true);
+
+    const meta = await (await fetch(`${s1.base}/api/meta`)).json();
+    assert.equal(meta.adminEnabled, true);
+    assert.equal(meta.adminUsingDefaultToken, true);
   } finally {
     await s1.close();
   }
 
-  // 配了令牌
-  const s2 = await startServer({ ADMIN_TOKEN: 'test-token-123' });
+  // 2) ADMIN_TOKEN=off → 管理接口关闭
+  const sOff = await startServer({ ADMIN_TOKEN: 'off' });
+  try {
+    const r = await fetch(`${sOff.base}/api/admin/links`);
+    assert.equal(r.status, 403);
+    assert.equal((await r.json()).error, 'admin_disabled');
+  } finally {
+    await sOff.close();
+  }
+
+  // 3) 配了自己的令牌
+  const auth = { Authorization: `Bearer ${ADMIN_TOKEN_VALUE}` };
+  const s2 = await startServer({ ADMIN_TOKEN: ADMIN_TOKEN_VALUE });
   try {
     const noAuth = await fetch(`${s2.base}/api/admin/links`);
     assert.equal(noAuth.status, 401);
@@ -287,29 +316,114 @@ test('管理接口：没配 ADMIN_TOKEN → 403；令牌错 → 401；对了能�
     const wrong = await fetch(`${s2.base}/api/admin/links`, { headers: { Authorization: 'Bearer nope' } });
     assert.equal(wrong.status, 401);
 
-    const { data } = await createLink(s2.base, { url: 'https://example.com/admin-test' });
-    const ok = await fetch(`${s2.base}/api/admin/links?limit=10`, { headers: { Authorization: 'Bearer test-token-123' } });
+    // 默认令牌不再生效
+    const oldDefault = await fetch(`${s2.base}/api/admin/links`, { headers: { Authorization: 'Bearer awalink' } });
+    assert.equal(oldDefault.status, 401);
+
+    const { data } = await createLink(s2.base, { url: 'https://example.com/admin-test/secret' });
+    const ok = await fetch(`${s2.base}/api/admin/links?limit=10`, { headers: auth });
     assert.equal(ok.status, 200);
     const listing = await ok.json();
+    assert.equal(listing.usingDefaultToken, false);
     assert.equal(listing.stats.total, 1);
     assert.equal(listing.stats.active, 1);
     assert.equal(listing.links[0].code, data.code);
-    assert.equal(listing.links[0].target, 'https://example.com/admin-test');
+    assert.equal(listing.links[0].target, undefined); // 不返回完整地址
+    assert.equal(listing.links[0].targetHost, 'example.com'); // 只给域名
+    assert.ok(!JSON.stringify(listing).includes('secret'));
     assert.equal(listing.links[0].status, 'active');
 
     const delNoAuth = await fetch(`${s2.base}/api/admin/links/${data.code}`, { method: 'DELETE' });
     assert.equal(delNoAuth.status, 401);
 
-    const del = await fetch(`${s2.base}/api/admin/links/${data.code}`, { method: 'DELETE', headers: { Authorization: 'Bearer test-token-123' } });
+    const del = await fetch(`${s2.base}/api/admin/links/${data.code}`, { method: 'DELETE', headers: auth });
     assert.equal(del.status, 200);
     assert.equal((await openShort(data.shortUrl)).status, 404); // 删了就打不开了
 
-    const delAgain = await fetch(`${s2.base}/api/admin/links/${data.code}`, { method: 'DELETE', headers: { Authorization: 'Bearer test-token-123' } });
+    const delAgain = await fetch(`${s2.base}/api/admin/links/${data.code}`, { method: 'DELETE', headers: auth });
     assert.equal(delAgain.status, 404);
   } finally {
     await s2.close();
   }
 });
+
+test('真实链接只在第一次打开时给出：用完立刻从库里抹掉，接口都不再返回', async () => {
+  const auth = { Authorization: `Bearer ${ADMIN_TOKEN_VALUE}` };
+  const s = await startServer({ ADMIN_TOKEN: ADMIN_TOKEN_VALUE });
+  try {
+    const { data } = await createLink(s.base, { url: 'https://example.com/secret-page?token=abc', maxClicks: 1 });
+
+    // 打开前：状态接口 / 管理接口都拿不到完整目标
+    const st = await (await fetch(`${s.base}/api/links/${data.code}`)).json();
+    assert.equal(st.target, undefined);
+    assert.ok(!JSON.stringify(st).includes('secret-page'));
+
+    const admin1 = await (await fetch(`${s.base}/api/admin/links`, { headers: auth })).json();
+    assert.equal(admin1.links[0].target, undefined);
+    assert.equal(admin1.links[0].targetHost, 'example.com');
+    assert.ok(!JSON.stringify(admin1).includes('secret-page'));
+
+    // 第一次打开：302 才拿到真实地址
+    const r1 = await openShort(data.shortUrl);
+    assert.equal(r1.status, 302);
+    assert.equal(r1.headers.get('location'), 'https://example.com/secret-page?token=abc');
+
+    // 用完：库里的目标地址被抹掉
+    assert.equal(s.store.find(data.code).target, '');
+
+    // 管理接口也只剩空域名
+    const admin2 = await (await fetch(`${s.base}/api/admin/links`, { headers: auth })).json();
+    assert.equal(admin2.links[0].target, undefined);
+    assert.equal(admin2.links[0].targetHost, '');
+    assert.ok(!JSON.stringify(admin2).includes('secret-page'));
+  } finally {
+    await s.close();
+  }
+});
+
+test('过期后目标地址同样被清除', async () => {
+  const s = await startServer();
+  try {
+    const { data } = await createLink(s.base, { url: 'https://example.com/expiring', ttlSeconds: 1, maxClicks: 5 });
+    await sleep(1100);
+    const r = await openShort(data.shortUrl);
+    assert.equal(r.status, 410);
+    assert.match(await r.text(), /已过期/);
+    assert.equal(s.store.find(data.code).target, '');
+  } finally {
+    await s.close();
+  }
+});
+
+test('管理令牌猜错有限流（401 → 429）', async () => {
+  const s = await startServer({ ADMIN_TOKEN: ADMIN_TOKEN_VALUE, RATE_ADMIN_MAX: '2' });
+  try {
+    const bad = () => fetch(`${s.base}/api/admin/links`, { headers: { Authorization: 'Bearer wrong' } });
+    assert.equal((await bad()).status, 401);
+    assert.equal((await bad()).status, 401);
+    const third = await bad();
+    assert.equal(third.status, 429);
+    assert.ok(Number(third.headers.get('retry-after')) >= 1);
+
+    // 猜错超限不影响真正的管理员：正确令牌照样能进（不锁死自己）
+    const good = await fetch(`${s.base}/api/admin/links`, { headers: { Authorization: `Bearer ${ADMIN_TOKEN_VALUE}` } });
+    assert.equal(good.status, 200);
+  } finally {
+    await s.close();
+  }
+});
+
+test('/api/links/:code 查不存在的短码也限流（防枚举）', async () => {
+  const s = await startServer({ RATE_MISS_MAX: '2' });
+  try {
+    assert.equal((await fetch(`${s.base}/api/links/zzzzzzzz1`)).status, 404);
+    assert.equal((await fetch(`${s.base}/api/links/zzzzzzzz2`)).status, 404);
+    assert.equal((await fetch(`${s.base}/api/links/zzzzzzzz3`)).status, 429);
+  } finally {
+    await s.close();
+  }
+});
+
 
 test('页面与静态资源：CSP / 安全头 / ETag 304 / 路径穿越无效', async () => {
   const s = await startServer();
@@ -354,7 +468,8 @@ test('/api/meta 返回的参数与配置一致', async () => {
     const meta = await (await fetch(`${s.base}/api/meta`)).json();
     assert.equal(meta.maxClicks, 7);
     assert.equal(meta.minTtlSeconds, 30);
-    assert.equal(meta.adminEnabled, false);
+    assert.equal(meta.adminEnabled, true); // 默认令牌 awalink 生效中
+    assert.equal(meta.adminUsingDefaultToken, true);
     assert.ok(meta.maxTtlSeconds >= meta.minTtlSeconds);
   } finally {
     await s.close();
@@ -372,6 +487,60 @@ test('目标地址里的特殊字符不会变成 HTML 注入', async () => {
     assert.ok(!(r.headers.get('location') || '').includes('<'));
     const body = await r.text();
     assert.ok(!body.includes('<script>'));
+  } finally {
+    await s.close();
+  }
+});
+
+test('后台修改密码：改完旧密码作废、新密码生效，库里只存哈希', async () => {
+  const s = await startServer(); // 默认令牌 awalink
+  try {
+    const hdr = (t) => ({ Authorization: `Bearer ${t}` });
+    const json = { 'Content-Type': 'application/json' };
+
+    // 用默认令牌改密码
+    const r1 = await fetch(`${s.base}/api/admin/password`, {
+      method: 'POST',
+      headers: { ...hdr('awalink'), ...json },
+      body: JSON.stringify({ newPassword: 'new-secret-1' }),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal((await r1.json()).tokenSource, 'db');
+
+    // 旧令牌（默认 awalink）作废
+    assert.equal((await fetch(`${s.base}/api/admin/links`, { headers: hdr('awalink') })).status, 401);
+
+    // 新密码可用，来源显示 db，不再是默认令牌
+    const ok = await fetch(`${s.base}/api/admin/links`, { headers: hdr('new-secret-1') });
+    assert.equal(ok.status, 200);
+    const listing = await ok.json();
+    assert.equal(listing.tokenSource, 'db');
+    assert.equal(listing.usingDefaultToken, false);
+
+    // 太短 → 400
+    const short = await fetch(`${s.base}/api/admin/password`, {
+      method: 'POST', headers: { ...hdr('new-secret-1'), ...json }, body: JSON.stringify({ newPassword: '123' }),
+    });
+    assert.equal(short.status, 400);
+
+    // 带空格 / 保留字 → 400
+    for (const bad of ['has space', 'off', 'disabled']) {
+      const r = await fetch(`${s.base}/api/admin/password`, {
+        method: 'POST', headers: { ...hdr('new-secret-1'), ...json }, body: JSON.stringify({ newPassword: bad }),
+      });
+      assert.equal(r.status, 400, bad);
+    }
+
+    // 没带令牌 → 401
+    const noauth = await fetch(`${s.base}/api/admin/password`, {
+      method: 'POST', headers: json, body: JSON.stringify({ newPassword: 'another-pass' }),
+    });
+    assert.equal(noauth.status, 401);
+
+    // 库里存的是 scrypt 哈希，不是明文
+    const stored = s.store.getSetting('admin_token');
+    assert.match(stored, /^scrypt\$/);
+    assert.ok(!stored.includes('new-secret-1'));
   } finally {
     await s.close();
   }

@@ -153,3 +153,48 @@ test('落盘后重开还在（SQLite 持久化）', async () => {
   s2.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('隐私：一次性链接用完立刻抹掉目标地址', () => {
+  const store = makeStore();
+  store.create({ code: 'wipe1', target: 'https://secret.example/a?token=1', now: NOW, expiresAt: null, maxClicks: 1 });
+  assert.equal(store.find('wipe1').target, 'https://secret.example/a?token=1');
+
+  const r = store.consume('wipe1', NOW + 1); // 这一次拿到的 target 还是完整的
+  assert.equal(r.outcome, 'ok');
+  assert.equal(r.target, 'https://secret.example/a?token=1');
+
+  assert.equal(store.find('wipe1').target, ''); // 库里已经抹掉
+  assert.equal(store.consume('wipe1', NOW + 2).outcome, 'used');
+  assert.equal(store.peek('wipe1', NOW + 3).status, 'used');
+  store.close();
+});
+
+test('隐私：还有次数的链接打开后目标地址保留', () => {
+  const store = makeStore();
+  store.create({ code: 'keep2', target: 'https://example.com/keep', now: NOW, expiresAt: null, maxClicks: 2 });
+  store.consume('keep2', NOW + 1);
+  assert.equal(store.find('keep2').target, 'https://example.com/keep'); // 还有 1 次，不能抹
+  store.consume('keep2', NOW + 2);
+  assert.equal(store.find('keep2').target, ''); // 用完了才抹
+  store.close();
+});
+
+test('隐私：过期后 peek / consume 都会抹掉目标地址', () => {
+  const store = makeStore();
+  store.create({ code: 'exp1', target: 'https://example.com/exp', now: NOW, expiresAt: NOW + 10, maxClicks: 1 });
+  assert.equal(store.consume('exp1', NOW + 11).outcome, 'expired');
+  assert.equal(store.find('exp1').target, '');
+
+  store.create({ code: 'exp2', target: 'https://example.com/exp2', now: NOW, expiresAt: NOW + 10, maxClicks: 1 });
+  assert.equal(store.peek('exp2', NOW + 11).status, 'expired');
+  assert.equal(store.find('exp2').target, '');
+  store.close();
+});
+
+test('隐私：purge 也会先抹掉失效链接的目标地址', () => {
+  const store = makeStore();
+  store.create({ code: 'p1', target: 'https://example.com/p1', now: NOW, expiresAt: NOW + 1, maxClicks: 1 });
+  store.purge(NOW + 100, 7 * 86400 * 1000);
+  assert.equal(store.find('p1').target, '');
+  store.close();
+});

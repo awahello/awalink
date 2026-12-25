@@ -1,12 +1,34 @@
 #!/usr/bin/env node
 // ============================================================
-// 启动入口：读配置 → 开 SQLite → 起 HTTP 服务 → 定时清理失效记录
+// 启动入口：读配置 → 开 SQLite → 起 HTTP 服务 → 打印「怎么访问 + 密码」横幅 → 定时清理
 // ============================================================
 
 import http from 'node:http';
 import { loadConfig } from './config.js';
 import { LinkStore } from './store.js';
 import { createApp } from './app.js';
+import { adminState, applyAdminReset } from './admin.js';
+
+/** 启动横幅：安装 / 启动完成后，把「怎么访问、管理密码是什么」直接打在日志里 */
+function printBanner(config, store) {
+  const state = adminState(config, store);
+  const base = config.baseUrl || `http://localhost:${config.port}`;
+  const line = '─'.repeat(60);
+
+  let passwordLine;
+  if (state.source === 'off') passwordLine = '管理接口：已关闭（ADMIN_TOKEN=off）';
+  else if (state.source === 'db') passwordLine = '管理密码：已在后台改过（忘了就设 RESET_ADMIN_PASSWORD=1 重启一次重置）';
+  else if (state.source === 'env') passwordLine = '管理密码：由环境变量 ADMIN_TOKEN 指定';
+  else passwordLine = `管理密码：${config.adminToken}   ← 默认密码，登录后请到后台「修改密码」改掉`;
+
+  console.log(line);
+  console.log('  awaLink 已启动');
+  console.log(`  首页      ${base}/`);
+  console.log(`  管理页    ${base}/admin`);
+  console.log(`  ${passwordLine}`);
+  console.log(`  数据文件  ${config.dbFile}`);
+  console.log(line);
+}
 
 function main() {
   const config = loadConfig();
@@ -18,6 +40,11 @@ function main() {
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 70_000;
   server.requestTimeout = 30_000;
+
+  // RESET_ADMIN_PASSWORD=1：清掉后台改过的密码（忘了密码时用一次）
+  if (applyAdminReset(config, store)) {
+    console.log('[awalink] 已按 RESET_ADMIN_PASSWORD=1 重置管理密码（恢复为环境变量 / 默认令牌）');
+  }
 
   // 清理失效超过 RETENTION_DAYS 天的老记录（启动时也清一次）
   const purge = () => {
@@ -33,10 +60,7 @@ function main() {
   timer.unref();
 
   server.listen(config.port, config.host, () => {
-    console.log(`[awalink] 服务已启动  http://${config.host}:${config.port}`);
-    console.log(`[awalink] 数据文件    ${config.dbFile}`);
-    console.log(`[awalink] 对外地址    ${config.baseUrl || '（未设 BASE_URL，按请求 Host 自动生成）'}`);
-    console.log(`[awalink] 管理接口    ${config.adminToken ? '已开启 /admin' : '已关闭（未设 ADMIN_TOKEN）'}`);
+    printBanner(config, store);
   });
 
   // 优雅退出：停止接收新连接 → 关掉空闲连接 → 关数据库

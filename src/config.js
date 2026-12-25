@@ -5,6 +5,13 @@
 
 import path from 'node:path';
 
+// 内置默认管理令牌（用户 2026-12-25 要求：/admin 不配置也能用默认密码进）
+// ⚠ 这个值是公开写在代码里的，任何知道它的人都能进管理页 → 管理页会提示去改 ADMIN_TOKEN
+export const DEFAULT_ADMIN_TOKEN = 'awalink';
+
+// ADMIN_TOKEN 设成这些值 = 关闭管理接口
+const ADMIN_OFF_VALUES = ['off', 'none', 'disabled', 'false', '0'];
+
 /** 把环境变量转成整数：非法值回落默认值，再钳制到 [min, max] */
 function intEnv(value, fallback, min, max) {
   const n = Number(value);
@@ -33,6 +40,13 @@ export function loadConfig(env = process.env) {
   const maxClicks = intEnv(env.MAX_CLICKS, 100000, 1, 1_000_000_000);
   const defaultMaxClicks = intEnv(env.DEFAULT_MAX_CLICKS, 1, 1, maxClicks);
 
+  // 管理令牌：ADMIN_TOKEN 没设 → 用内置默认 awalink；
+  //          设成 off / none / disabled → 关闭管理接口；其它值 → 用设置的值
+  const rawAdminToken = (env.ADMIN_TOKEN || '').trim();
+  const adminDisabled = ADMIN_OFF_VALUES.includes(rawAdminToken.toLowerCase());
+  const adminToken = adminDisabled ? '' : (rawAdminToken || DEFAULT_ADMIN_TOKEN);
+  const adminUsingDefaultToken = !adminDisabled && !rawAdminToken;
+
   return Object.freeze({
     port: intEnv(env.PORT, 18321, 0, 65535), // 默认 18321：避开常见的 3000 / 8080
     host: (env.HOST || '0.0.0.0').trim() || '0.0.0.0',
@@ -47,8 +61,11 @@ export function loadConfig(env = process.env) {
     // 部署在 nginx / CDN 后面时保持 true（取 X-Forwarded-For 做限流）；裸奔暴露公网可设 0
     trustProxy: boolEnv(env.TRUST_PROXY, true),
 
-    // 管理接口令牌；留空 = 关闭 /admin 管理接口
-    adminToken: (env.ADMIN_TOKEN || '').trim(),
+    // 管理接口令牌（默认 awalink；ADMIN_TOKEN=off 关闭管理接口）
+    adminToken,
+    adminUsingDefaultToken,
+    // 设 RESET_ADMIN_PASSWORD=1 重启一次：清掉后台改过的密码（忘了密码时用）
+    resetAdminPassword: boolEnv(env.RESET_ADMIN_PASSWORD, false),
 
     // 有效期 / 次数限制
     minTtlSeconds,
@@ -62,6 +79,9 @@ export function loadConfig(env = process.env) {
     rateCreateWindowMs: intEnv(env.RATE_CREATE_WINDOW_SECONDS, 600, 1, 86400) * 1000,
     rateMissMax: intEnv(env.RATE_MISS_MAX, 60, 1, 100000),
     rateMissWindowMs: intEnv(env.RATE_MISS_WINDOW_SECONDS, 60, 1, 86400) * 1000,
+    // 管理令牌猜错限流（防暴力破解）
+    rateAdminMax: intEnv(env.RATE_ADMIN_MAX, 10, 1, 100000),
+    rateAdminWindowMs: intEnv(env.RATE_ADMIN_WINDOW_SECONDS, 300, 1, 86400) * 1000,
     // 限流表里最多记多少个 IP（防内存被打爆，超出时淘汰最早插入的）
     rateMaxKeys: intEnv(env.RATE_MAX_KEYS, 50000, 100, 1_000_000),
 

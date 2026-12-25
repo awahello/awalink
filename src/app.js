@@ -3,13 +3,14 @@
 //
 // 路由：
 //   GET  /               首页（生成短链的页面）
-//   GET  /admin          管理页（需要 ADMIN_TOKEN，设置了才可用）
+//   GET  /admin          管理页（默认令牌 awalink；ADMIN_TOKEN 可改，设 off 关闭）
 //   GET  /healthz        健康检查
 //   POST /api/links      创建短链  { url, ttlSeconds?, maxClicks? }
-//   GET  /api/links/:code 查看某条短链状态（不扣次数）
-//   GET  /api/admin/links 管理：统计 + 最近链接（需 Bearer ADMIN_TOKEN）
+//   GET  /api/links/:code 查看某条短链状态（不扣次数、不返回目标地址）
+//   GET  /api/admin/links 管理：统计 + 最近链接（需 Bearer 令牌；只给目标域名，不给完整地址）
 //   DEL  /api/admin/links/:code 管理：删除某条
-//   GET  /:code          短链跳转（扣一次次数，302 到目标地址）
+//   POST /api/admin/password 管理：修改管理密码（改完旧密码作废，新密码只存哈希进 SQLite）
+//   GET  /:code          短链跳转（扣一次次数，302 到目标地址；HEAD / 预取只回 200 有效页，不透露目标）
 //   GET  /style.css 等   静态资源（白名单映射，无路径拼接 → 不会被穿越）
 // ============================================================
 
@@ -22,6 +23,7 @@ import { CODE_LENGTH, CODE_RE, generateCode } from './codes.js';
 import { MAX_TARGET_LENGTH, ValidationError, normalizeTarget, parseCreateOptions } from './validate.js';
 import { RateLimiter } from './ratelimit.js';
 import { renderNotice, renderRedirectBody } from './pages.js';
+import { SETTING_ADMIN_TOKEN, adminState, checkAdminToken, hashPassword } from './admin.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 
@@ -58,6 +60,7 @@ const COMMON_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
 };
 
@@ -192,31 +195,36 @@ function linkStatus(link, now) {
 export function createApp({ config, store, now = Date.now }) {
   const files = loadStaticFiles();
 
-  // 两个独立限流器：创建接口 / 猜测不存在的短码
+  // 三个独立限流器：创建接口 / 猜测不存在的短码 / 管理令牌猜错
   const createLimiter = new RateLimiter({
     max: config.rateCreateMax, windowMs: config.rateCreateWindowMs, now, maxKeys: config.rateMaxKeys,
   });
   const missLimiter = new RateLimiter({
     max: config.rateMissMax, windowMs: config.rateMissWindowMs, now, maxKeys: config.rateMaxKeys,
   });
+  const adminLimiter = new RateLimiter({
+    max: config.rateAdminMax, windowMs: config.rateAdminWindowMs, now, maxKeys: config.rateMaxKeys,
+  });
 
-  /** 管理接口鉴权：没配 ADMIN_TOKEN → 403；令牌错 → 401；对 → true */
-  function adminGate(req, res) {
-    if (!config.adminToken) {
-      sendJson(res, 403, { error: 'admin_disabled', message: '未设置 ADMIN_TOKEN，管理接口已关闭' });
+  /** 管理接口鉴权：管理接口关闭 → 403；令牌错 → 401（猜错多了 429）；对 → true */
+  function adminGate(req, res, ip) {
+    const state = adminState(config, store);
+    if (state.source === 'off') {
+      sendJson(res, 403, { error: 'admin_disabled', message: '管理接口已关闭（ADMIN_TOKEN=off）' });
       return false;
     }
     const header = req.headers.authorization;
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const expected = config.adminToken;
-    const a = Buffer.from(token);
-    const b = Buffer.from(expected);
-    const ok = token.length > 0 && a.length === b.length && timingSafeEqual(a, b);
-    if (!ok) {
-      sendJson(res, 401, { error: 'unauthorized', message: '管理令牌不正确' }, { 'WWW-Authenticate': 'Bearer' });
+    if (checkAdminToken(state, token)) return true;
+
+    // 令牌不对：按 IP 限流，防止暴力猜（正确令牌不受影响）
+    const rl = adminLimiter.take(ip);
+    if (!rl.allowed) {
+      sendJson(res, 429, { error: 'rate_limited', message: `令牌尝试太频繁，请 ${rl.retryAfterSeconds} 秒后再试` }, { 'Retry-After': String(rl.retryAfterSeconds) });
       return false;
     }
-    return true;
+    sendJson(res, 401, { error: 'unauthorized', message: '管理令牌不正确' }, { 'WWW-Authenticate': 'Bearer' });
+    return false;
   }
 
   // ---------- 创建短链 ----------
@@ -298,14 +306,16 @@ export function createApp({ config, store, now = Date.now }) {
 
   // ---------- 打开短链 ----------
   function handleRedirect(req, res, code, ip, head, t) {
-    // 链接预览 / 预取（HEAD、Sec-Purpose: prefetch）只看状态、不扣次数，
-    // 避免聊天软件或浏览器预取把「一次性链接」提前用掉
+    // 链接预览 / 预取（HEAD、Sec-Purpose: prefetch）只看状态、不扣次数，也**不返回目标地址**：
+    //   只回 200「这条链接还有效」提示页（没有 Location 头）——避免聊天软件/浏览器预取
+    //   把「一次性链接」提前用掉，也避免别人拿 HEAD 探出真实链接。
+    //   真实地址只在真正打开（GET 消耗一次）的 302 里给出。
     if (head || isPrefetch(req)) {
       const peek = store.peek(code, t);
       if (!peek) return sendNotice(res, 'missing', head);
       if (peek.status === 'expired') return sendNotice(res, 'expired', head);
       if (peek.status === 'used') return sendNotice(res, 'used', head);
-      return redirect302(res, store.find(code).target, head);
+      return sendNotice(res, 'alive', head);
     }
 
     const result = store.consume(code, t);
@@ -366,6 +376,7 @@ export function createApp({ config, store, now = Date.now }) {
     // 前端用到的参数（上限 / 默认值），改环境变量后页面自动跟着变
     if (pathname === '/api/meta') {
       if (method !== 'GET' && !head) return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET, HEAD' });
+      const admin = adminState(config, store);
       return sendJson(res, 200, {
         codeLength: CODE_LENGTH,
         minTtlSeconds: config.minTtlSeconds,
@@ -374,7 +385,8 @@ export function createApp({ config, store, now = Date.now }) {
         maxClicks: config.maxClicks,
         defaultMaxClicks: config.defaultMaxClicks,
         maxTargetLength: MAX_TARGET_LENGTH,
-        adminEnabled: Boolean(config.adminToken),
+        adminEnabled: admin.source !== 'off',
+        adminUsingDefaultToken: admin.source === 'default',
       }, {}, head);
     }
 
@@ -389,27 +401,81 @@ export function createApp({ config, store, now = Date.now }) {
       if (method !== 'GET' && !head) return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET, HEAD' });
       const code = pathname.slice('/api/links/'.length);
       const status = CODE_RE.test(code) ? store.peek(code, t) : undefined;
-      if (!status) return sendJson(res, 404, { error: 'not_found' });
+      if (!status) {
+        // 查不存在的短码也走限流，防枚举
+        const rl = missLimiter.take(ip);
+        if (!rl.allowed) return sendJson(res, 429, { error: 'rate_limited', message: `请求太频繁，请 ${rl.retryAfterSeconds} 秒后再试` }, { 'Retry-After': String(rl.retryAfterSeconds) });
+        return sendJson(res, 404, { error: 'not_found' });
+      }
       return sendJson(res, 200, status, {}, head);
     }
 
-    // 管理接口（需 ADMIN_TOKEN）
+    // 管理接口（需管理令牌：默认 awalink，可用 ADMIN_TOKEN 改）
     if (pathname === '/api/admin/links') {
-      if (!adminGate(req, res)) return;
+      if (!adminGate(req, res, ip)) return;
       if (method !== 'GET' && !head) return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET, HEAD' });
       const rawLimit = Number(url.searchParams.get('limit'));
       const limit = Number.isInteger(rawLimit) ? Math.min(500, Math.max(1, rawLimit)) : 100;
-      const links = store.list(limit).map((link) => ({ ...link, remainingClicks: link.maxClicks === null ? null : Math.max(0, link.maxClicks - link.clicks), status: linkStatus(link, t) }));
-      return sendJson(res, 200, { stats: store.stats(t), links }, {}, head);
+      // 隐私：管理接口也只给目标「域名」，不给完整地址（路径/参数里可能有敏感信息）
+      const links = store.list(limit).map((link) => {
+        let targetHost = '';
+        try { targetHost = link.target ? new URL(link.target).host : ''; } catch { targetHost = ''; }
+        const { target, ...rest } = link; // target 字段丢掉，不外传
+        return {
+          ...rest,
+          targetHost,
+          remainingClicks: link.maxClicks === null ? null : Math.max(0, link.maxClicks - link.clicks),
+          status: linkStatus(link, t),
+        };
+      });
+      const state = adminState(config, store);
+      return sendJson(res, 200, {
+        stats: store.stats(t),
+        links,
+        usingDefaultToken: state.source === 'default',
+        tokenSource: state.source, // default / env / db
+      }, {}, head);
     }
 
     if (pathname.startsWith('/api/admin/links/')) {
-      if (!adminGate(req, res)) return;
+      if (!adminGate(req, res, ip)) return;
       if (method !== 'DELETE') return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'DELETE' });
       const code = pathname.slice('/api/admin/links/'.length);
       if (!CODE_RE.test(code)) return sendJson(res, 400, { error: 'bad_code', message: '短码格式不对' });
       if (!store.remove(code)) return sendJson(res, 404, { error: 'not_found' });
       return sendJson(res, 200, { ok: true, deleted: code });
+    }
+
+    // 后台修改管理密码（要带当前令牌；改完旧密码立刻作废，新密码存 scrypt 哈希进 SQLite）
+    if (pathname === '/api/admin/password') {
+      if (!adminGate(req, res, ip)) return;
+      if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
+      if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) {
+        return sendJson(res, 415, { error: 'unsupported_media_type', message: '请求需要 application/json' });
+      }
+      let body;
+      try {
+        body = await readJsonBody(req, config.maxBodyBytes);
+      } catch (err) {
+        if (err && err.code === 'TOO_LARGE') {
+          sendJson(res, 413, { error: 'payload_too_large', message: '请求内容太大了' });
+          req.resume();
+          return;
+        }
+        return sendJson(res, 400, { error: 'bad_json', message: '请求内容不是合法的 JSON' });
+      }
+      const next = body && typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+      if (next.length < 6 || next.length > 128) {
+        return sendJson(res, 400, { error: 'invalid_input', message: '新密码长度需为 6 ~ 128 个字符' });
+      }
+      if (/\s/.test(next)) {
+        return sendJson(res, 400, { error: 'invalid_input', message: '新密码里不能有空格' });
+      }
+      if (['off', 'none', 'disabled', 'false', '0'].includes(next.toLowerCase())) {
+        return sendJson(res, 400, { error: 'invalid_input', message: '这个密码会被当成「关闭管理接口」，请换一个' });
+      }
+      store.setSetting(SETTING_ADMIN_TOKEN, hashPassword(next), t);
+      return sendJson(res, 200, { ok: true, tokenSource: 'db' });
     }
 
     // 其余 /api/* → JSON 404

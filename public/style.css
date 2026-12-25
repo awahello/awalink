@@ -170,6 +170,15 @@ input::placeholder { color: color-mix(in srgb, var(--sub) 72%, transparent); }
   font-size: 14px;
 }
 
+.form-ok {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 14px;
+}
+
 /* ---------- 按钮 ---------- */
 .btn {
   display: inline-flex;
@@ -324,6 +333,25 @@ input::placeholder { color: color-mix(in srgb, var(--sub) 72%, transparent); }
 .status.used, .status.expired, .status.missing { color: var(--bad); background: var(--bad-bg); }
 .status.unknown { color: var(--warn); background: var(--warn-bg); }
 
+/* ---------- 免责声明 ---------- */
+.disclaimer h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  letter-spacing: .02em;
+}
+
+.disclaimer ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.85;
+}
+
+.disclaimer li + li { margin-top: 6px; }
+
+.disclaimer strong { color: var(--text); font-weight: 700; }
+
 /* ---------- 页脚 ---------- */
 .foot {
   margin-top: 26px;
@@ -336,6 +364,28 @@ input::placeholder { color: color-mix(in srgb, var(--sub) 72%, transparent); }
 .foot a { color: inherit; }
 
 /* ---------- 管理页 ---------- */
+.warn-card {
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.warn-card strong { display: block; font-size: 14.5px; margin-bottom: 4px; }
+
+.warn-card p { margin: 0; }
+
+.warn-card code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.target-empty { color: var(--sub); font-style: italic; }
+
 .stats {
   display: flex;
   flex-wrap: wrap;

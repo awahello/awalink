@@ -20,6 +20,14 @@ export function escapeHtml(value) {
 
 // 每种提示页的文案。status 是 HTTP 状态码
 const NOTICES = {
+  // 200：HEAD / 预取请求专用 —— 只说「还有效」，绝不带目标地址（不扣次数、不泄露真实链接）
+  alive: {
+    status: 200,
+    code: '200',
+    icon: '🔗',
+    title: '这条链接还有效',
+    text: '在浏览器里直接打开这条短链，才会跳转到目标地址。',
+  },
   missing: {
     status: 404,
     code: '404',

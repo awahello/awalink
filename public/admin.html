@@ -26,11 +26,17 @@
       <p class="form-error" id="gate-error" role="alert" hidden></p>
       <button class="btn primary" id="gate-submit" type="submit">进入</button>
     </form>
-    <p class="form-note">令牌只保存在当前标签页（sessionStorage），关掉标签页就没了。</p>
+    <p class="form-note">令牌只保存在当前标签页（sessionStorage），关掉标签页就没了。未设置 <code>ADMIN_TOKEN</code> 时，默认令牌是 <code>awalink</code>（建议尽快改成自己的）。</p>
   </section>
 
   <!-- 管理面板 -->
   <section id="panel" hidden>
+    <!-- 默认令牌警告：usingDefaultToken=true 时才显示 -->
+    <div class="card warn-card" id="default-token-warn" hidden>
+      <strong>⚠ 正在使用默认管理令牌（awalink）</strong>
+      <p>默认令牌写在公开代码里，谁都知道。请到服务器的 <code>.env</code> 设置 <code>ADMIN_TOKEN=一串只有你知道的随机字符</code> 并重启（设 <code>ADMIN_TOKEN=off</code> 可关闭管理接口）。</p>
+    </div>
+
     <div class="card stats" id="stats"></div>
 
     <div class="card">
@@ -41,13 +47,14 @@
           <button class="btn small ghost" id="logout-btn" type="button">退出</button>
         </div>
       </div>
+      <p class="form-note">隐私：这里只显示目标域名，不显示完整地址（完整地址只在第一次打开时给访问者，链接失效后即清除）。</p>
       <p class="form-error" id="admin-error" role="alert" hidden></p>
       <div class="table-wrap">
         <table class="admin-table">
           <thead>
           <tr>
             <th>短链</th>
-            <th>目标地址</th>
+            <th>目标域名</th>
             <th>状态</th>
             <th>次数</th>
             <th>创建</th>
@@ -58,6 +65,30 @@
           <tbody id="rows"></tbody>
         </table>
       </div>
+    </div>
+
+    <!-- 修改管理密码 -->
+    <div class="card" id="password-card">
+      <div class="admin-head">
+        <h2>修改管理密码</h2>
+      </div>
+      <p class="form-note" id="token-source-note"></p>
+      <form id="password-form" novalidate>
+        <div class="row">
+          <label class="field">
+            <span>新密码（6 ~ 128 个字符）</span>
+            <input id="new-password" type="password" autocomplete="new-password" maxlength="128" placeholder="输入新密码">
+          </label>
+          <label class="field">
+            <span>再输一遍</span>
+            <input id="new-password2" type="password" autocomplete="new-password" maxlength="128" placeholder="确认新密码">
+          </label>
+        </div>
+        <p class="form-error" id="password-error" role="alert" hidden></p>
+        <p class="form-ok" id="password-ok" hidden></p>
+        <button class="btn" id="password-submit" type="submit">修改密码</button>
+      </form>
+      <p class="form-note">密码只存哈希在服务器数据库里，改完立刻生效、旧密码作废。忘了密码：在服务器上设 <code>RESET_ADMIN_PASSWORD=1</code> 重启一次即可重置。</p>
     </div>
   </section>
 

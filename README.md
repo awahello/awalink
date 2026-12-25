@@ -9,7 +9,9 @@
 - 默认 **一次性**：第一个人点开 302 跳转后，第二个人再点只看到「这条链接已经用过了」
 - 也可以设 **N 次**、**有效期**（5 分钟 ~ 365 天，或永不过期），两者同时生效、先到先失效
 - 一个 `docker compose up -d` 就能跑：**Node 22 内置 SQLite，零 npm 依赖**
-- 自带管理页（`/admin`，用 `ADMIN_TOKEN` 进入）查看 / 删除链接
+- 自带管理页（`/admin`，默认令牌 `awalink`，可用 `ADMIN_TOKEN` 修改或 `off` 关闭）看统计 / 删除链接
+- **真实链接只给第一次打开的人**：`HEAD` / 预取拿不到目标地址；链接用完或过期后目标地址立即从数据库清除
+- 首页带完整的**免责声明 · 使用须知**
 - 单个小页面，手机 / 电脑都能用；浅色 / 深色自动跟随系统
 
 ### 界面预览
@@ -27,13 +29,24 @@
 ```bash
 git clone https://github.com/awahello/awalink.git
 cd awalink
-cp .env.example .env        # 按需改：BASE_URL、ADMIN_TOKEN
+cp .env.example .env          # 按需改：BASE_URL、ADMIN_TOKEN（不填也行，默认密码 awalink）
 docker compose up -d --build
-# 默认只监听 127.0.0.1:18321（避开 8080 / 3000 这类常见端口；前面配 nginx 反代）
-curl -i http://127.0.0.1:18321/healthz
+docker compose logs awalink   # ★ 看启动横幅：首页地址 / 管理页地址 / 管理密码
 ```
 
-打开 `http://服务器IP:18321/` 就能用。
+启动横幅长这样（装完就能看到密码和入口，不用翻文档）：
+
+```
+────────────────────────────────────────────────────────────
+  awaLink 已启动
+  首页      http://localhost:18321/
+  管理页    http://localhost:18321/admin
+  管理密码：awalink   ← 默认密码，登录后请到后台「修改密码」改掉
+  数据文件  /data/awalink.sqlite
+────────────────────────────────────────────────────────────
+```
+
+打开 `http://服务器IP:18321/` 就能用（默认只监听 127.0.0.1:18321，前面配 nginx 反代；也可以 `curl http://127.0.0.1:18321/healthz` 自检）。
 
 ### 方式二：直接 docker run
 
@@ -78,16 +91,36 @@ npm start
 **本机生成记录**：首页下方会记下你在当前浏览器生成过的链接（localStorage，不上传服务器），
 点短链文字可复制，状态（还剩几次 / 还剩多久 / 已失效）会在打开页面时自动刷新。
 
-**管理页**（`/admin`）：填 `ADMIN_TOKEN` 后可以看统计、最近 200 条链接、删除某条（删除后立刻失效）。
+**管理页**（`/admin`）：默认密码 **`awalink`**。进去后可以看统计、最近 200 条链接、删除某条（删除后立刻失效），
+页面底部「**修改管理密码**」可以直接改密码。列表里**只显示目标域名，不显示完整地址**；
+还在用默认密码时，页面顶部会有红字警告提醒你去改。
+
+### 管理密码怎么改 / 忘了怎么办
+
+| 想干嘛 | 怎么做 |
+|---|---|
+| 改密码（推荐） | 登录 `/admin` → 页面底部「修改管理密码」→ 输新密码（6~128 个字符）→ 改完**立刻生效、旧密码马上作废**，重启容器也还在（scrypt 哈希存在数据库里） |
+| 用环境变量指定 | `.env` 里设 `ADMIN_TOKEN=你的密码` 再 `docker compose up -d`。**后台改过密码后以后台的为准**（页面会显示当前密码来源） |
+| 忘了密码 | 服务器上设 `RESET_ADMIN_PASSWORD=1` 重启一次（`RESET_ADMIN_PASSWORD=1 docker compose up -d`），后台改的密码会被清掉，回到 `ADMIN_TOKEN` / 默认 `awalink`；重置完把这一行去掉 |
+| 关掉管理接口 | `.env` 设 `ADMIN_TOKEN=off`（`/admin`、`/api/admin/*` 全部 403） |
 
 ### 两个贴心细节
 
 | 情况 | 行为 |
 |---|---|
-| `HEAD` 请求、`Sec-Purpose: prefetch` 预取（浏览器预加载、部分聊天软件预览） | **只看状态，不扣次数** —— 不会把一次性链接提前「用掉」 |
+| `HEAD` 请求、`Sec-Purpose: prefetch` 预取（浏览器预加载、部分聊天软件预览） | **只回 200「还有效」提示页**：不扣次数，也不带 `Location` 头、不透露目标地址 —— 既不会把一次性链接提前「用掉」，也没法拿 HEAD 把真实链接探出来 |
 | 爬虫 / 搜索引擎 | 全站 `X-Robots-Tag: noindex` + `robots.txt` 全禁止，短链不会被收录 |
 
 > 注意：如果某个聊天软件用普通 GET 抓链接预览（不带头），仍会消耗一次。发一次性链接前可以先自己 HEAD 一下确认状态。
+
+### 真实链接谁能看到
+
+- 只有**真正打开（消耗一次机会的 GET）**的人，才会在 `302 Location` 里拿到目标地址
+- `HEAD` / 预取 → 只有 200 提示页，没有目标地址
+- `GET /api/links/{code}` → 只有状态（剩几次 / 还剩多久），没有目标地址
+- `/api/admin/links` → 只给目标**域名**（`targetHost`），不给路径和参数
+- 链接用完 / 过期后 → 数据库里的 `target` 立即清空（`''`），谁也查不回来；过期链接被访问或定时清理时同样会清空
+- 跳转时 `Referrer-Policy: no-referrer`，不会把短链地址带给目标网站
 
 ---
 
@@ -96,7 +129,8 @@ npm start
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `BASE_URL` | 空 | 对外地址，生成短链时拼在短码前面（如 `https://l.example.com`）。不填则按请求的 `Host` / `X-Forwarded-Proto` 自动推导 |
-| `ADMIN_TOKEN` | 空 | 管理令牌。留空 = `/admin` 与 `/api/admin/*` 关闭（返回 403） |
+| `ADMIN_TOKEN` | `awalink` | 管理令牌（`/admin` 与 `/api/admin/*`）。**不设置 = 用内置默认令牌 `awalink`**（代码公开，谁都知道，管理页会红字提醒）；设成 `off` / `none` / `disabled` = 关闭管理接口；设成其它值 = 用你自己的令牌（**在后台「修改密码」改过之后，以后台密码为准**） |
+| `RESET_ADMIN_PASSWORD` | 空 | 设 `1` 重启一次：清掉后台「修改密码」改过的密码，回到 `ADMIN_TOKEN` / 默认令牌（忘了密码时用，用完记得去掉） |
 | `TRUST_PROXY` | `1` | 是否信任反代的 `X-Forwarded-For` / `X-Forwarded-Proto`。在 nginx / CDN 后面保持 1；**直接暴露公网请设 0** |
 | `PORT` | `18321` | 监听端口（容器内 / 本地运行都默认 18321） |
 | `HOST` | `0.0.0.0` | 监听地址 |
@@ -109,8 +143,10 @@ npm start
 | `DEFAULT_MAX_CLICKS` | `1` | 不传 `maxClicks` 时的默认次数（1 = 一次性） |
 | `RATE_CREATE_MAX` | `30` | 创建接口限流：每窗口每个 IP 最多 N 次 |
 | `RATE_CREATE_WINDOW_SECONDS` | `600` | 创建限流窗口（秒） |
-| `RATE_MISS_MAX` | `60` | 猜不存在短码的限流：每窗口每个 IP 最多 N 次 |
+| `RATE_MISS_MAX` | `60` | 猜不存在短码的限流（跳转和 `/api/links/{code}` 都算）：每窗口每个 IP 最多 N 次 |
 | `RATE_MISS_WINDOW_SECONDS` | `60` | 猜短码限流窗口（秒） |
+| `RATE_ADMIN_MAX` | `10` | 管理令牌**猜错**的限流：每窗口每个 IP 最多错 N 次（超过回 429；猜对不受影响） |
+| `RATE_ADMIN_WINDOW_SECONDS` | `300` | 管理令牌猜错限流窗口（秒） |
 | `RETENTION_DAYS` | `7` | 失效（过期 / 用完）超过这么多天就从库里清掉 |
 | `DEBUG` | `0` | `1` = 每个请求打一行日志（排查「谁把链接点掉了」） |
 
@@ -170,6 +206,7 @@ GET /{code}
 | 已过期 | `410 Gone`，中文提示页「这条链接已过期」 |
 | 不存在 / 被删 | `404 Not Found`，中文提示页「链接不存在」 |
 | 短码探测太频繁 | `429 Too Many Requests` |
+| `HEAD` 请求 / `Sec-Purpose: prefetch` 预取（还有效时） | `200 OK`，只回「这条链接还有效」提示页，**不扣次数、不带 `Location`、不透露目标地址** |
 
 ### 查看状态（不扣次数，也不返回目标地址）
 
@@ -184,21 +221,27 @@ GET /api/links/{code}
 
 `status`：`active` / `used` / `expired`。
 
-### 管理接口（需 `Authorization: Bearer <ADMIN_TOKEN>`）
+### 管理接口（需 `Authorization: Bearer <令牌>`，默认令牌 `awalink`）
 
 ```http
-GET    /api/admin/links?limit=200     # { stats: {total, active, used, expired}, links: [...] }
+GET    /api/admin/links?limit=200     # { stats: {total, active, used, expired}, links: [...], usingDefaultToken: false, tokenSource: "default|env|db" }
 DELETE /api/admin/links/{code}        # { ok: true, deleted: "k7m2pqx9d" }
+
+POST   /api/admin/password            # 修改管理密码 { "newPassword": "新密码" } → { ok: true, tokenSource: "db" }
+                                      # 改完旧密码立刻作废；新密码 6~128 字符、不能带空格；只存 scrypt 哈希
 ```
 
-没设 `ADMIN_TOKEN` 时返回 `403 admin_disabled`；令牌不对返回 `401`。
+- `links[]` 每项：`code` / `targetHost`（**只有域名**，没有完整地址）/ `status` / `clicks` / `maxClicks` /
+  `remainingClicks` / `createdAt` / `expiresAt` / `lastClickAt`；链接失效后 `targetHost` 为空字符串
+- `usingDefaultToken: true` 表示当前用的是默认令牌 `awalink`（管理页会亮红字警告）
+- `ADMIN_TOKEN=off` 关闭管理接口 → `403 admin_disabled`；令牌不对 → `401`；令牌猜错太多次 → `429`（`Retry-After`）
 
 ### 其它
 
 | 路径 | 说明 |
 |---|---|
 | `GET /healthz` | `{"ok":true}`，Docker HEALTHCHECK 用 |
-| `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、是否开了管理接口） |
+| `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、`adminEnabled`、`adminUsingDefaultToken`） |
 | `GET /robots.txt` | 全站 Disallow |
 
 ---
@@ -253,8 +296,15 @@ server {
   随机数用 `crypto.randomInt`。猜不存在的短码会被限流（默认 60 次 / 分钟 / IP）。
 - 短码撞车：`INSERT OR IGNORE`，撞了就换一个重试，不会覆盖别人的链接。
 - 安全：目标链接只放行 `http/https`（`javascript:` / `data:` / 带账号密码的链接都拒绝）；
-  全站 CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
+  全站 CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Referrer-Policy: no-referrer`；
   跳转响应 `no-store`；静态资源走白名单映射（不存在路径穿越）；所有页面文本都经过转义 / `textContent`。
+- 隐私（真实链接只给第一次打开的人）：
+  - `HEAD` / 预取只回 `200` 提示页（无 `Location`、无目标地址）—— 堵掉「拿 HEAD 探出真实链接」的路
+  - 用完最后一次 / 过期 → 立即 `UPDATE links SET target = ''`，数据库里只留短码和计数
+  - 管理接口只给 `targetHost`（域名），不给完整地址（路径 / 查询参数里可能有 token 之类的敏感信息）
+  - 跳转带 `Referrer-Policy: no-referrer`，短链地址不会泄露给目标网站
+- 限流三件套：创建接口（30 次 / 10 分钟 / IP）、猜不存在的短码（跳转 + `/api/links/{code}` 都算，60 次 / 分钟 / IP）、
+  管理令牌猜错（10 次 / 5 分钟 / IP；猜对了不受影响，不会把自己锁在外面）。
 - 清理：每小时清一次「失效超过 `RETENTION_DAYS` 天」的记录；`/healthz` 给容器探活。
 
 ---
@@ -262,21 +312,23 @@ server {
 ## 开发与测试
 
 ```bash
-npm test          # node --test：37 条测试（校验 / 存储 / 限流 / 接口全流程）
+npm test          # node --test：50 条测试（校验 / 存储 / 限流 / 口令 / 接口全流程）
 npm run dev       # --watch 改代码自动重启
 sh scripts/secret-guard.sh --all   # 密钥扫描（CI 也跑）
 ```
 
 测试覆盖：URL 校验与协议白名单、次数 / 有效期边界、并发点一次性链接只成功一次、
-HEAD / 预取不扣次数、过期与用完的状态、限流 429、管理接口 401/403/删除、
-CSP 与安全头、ETag 304、路径穿越、XSS 转义。
+HEAD / 预取不扣次数也不泄露目标地址、过期与用完的状态、用完 / 过期后目标地址被清除、
+限流 429（创建 / 猜短码 / 管理令牌）、默认令牌与 `ADMIN_TOKEN=off`、后台改密码（旧密码作废 / 只存哈希 / 优先级）、
+`RESET_ADMIN_PASSWORD`、管理接口 401/403/删除、CSP 与安全头、ETag 304、路径穿越、XSS 转义。
 
 ```
 .
 ├── src/
 │   ├── server.js      入口：读配置 → 开 SQLite → 起 HTTP → 定时清理
 │   ├── app.js         路由与全部接口逻辑
-│   ├── store.js       SQLite 数据层（原子扣次数）
+│   ├── store.js       SQLite 数据层（原子扣次数、失效抹目标、settings 表）
+│   ├── admin.js       管理口令：来源解析 / scrypt 哈希校验 / 重置
 │   ├── validate.js    目标链接 / 选项校验
 │   ├── ratelimit.js   内存限流器
 │   ├── pages.js       失效提示页（服务端渲染，自包含样式）
@@ -296,6 +348,14 @@ CSP 与安全头、ETag 304、路径穿越、XSS 转义。
 
 **Q：链接能「撤回」吗？**
 能。`/admin` 里删除，或 `DELETE /api/admin/links/{code}`，删完立刻 404。
+
+**Q：谁能看到短链指向的真实网址？**
+只有真正打开（消耗一次机会的 GET）的人 —— 302 的 `Location` 里才有目标地址。`HEAD` / 预取只回「还有效」提示页；
+状态接口不返回地址；管理接口只有目标域名；链接用完或过期后数据库里的目标地址立刻清空。
+
+**Q：`/admin` 的默认密码是什么？**
+`awalink`（环境变量 `ADMIN_TOKEN` 可改；设 `ADMIN_TOKEN=off` 关闭管理接口）。默认令牌写在公开代码里，**部署后请尽快改掉** ——
+管理页顶部会有红字提醒，登录也按 IP 限流防暴力猜。
 
 **Q：为什么「永不过期 + 不限次数」也能生成？**
 可以，那就是一条普通短链。想临时就用「次数」或「有效期」任意一个限制。

@@ -1,5 +1,24 @@
 # 更新日志
 
+## v1.1.0 — 2026-12-25
+
+- 管理页默认令牌：不设 `ADMIN_TOKEN` 时用内置默认 **`awalink`**（管理页顶部红字提醒去改）；`ADMIN_TOKEN=off` 关闭管理接口
+- **启动横幅**：服务起来后在日志里直接打印「首页地址 / 管理页地址 / 管理密码（或来源）/ 数据文件」——
+  `docker compose logs awalink` 就能看到怎么访问、密码是什么
+- **后台改密码**：`/admin` 页面底部「修改管理密码」（`POST /api/admin/password`），新密码 6~128 字符，
+  scrypt 哈希存 SQLite settings 表，改完旧密码立刻作废、重启仍有效；后台密码优先于 `ADMIN_TOKEN`
+  - 忘了密码：`RESET_ADMIN_PASSWORD=1` 重启一次 → 清掉后台密码（回到 `ADMIN_TOKEN` / 默认 `awalink`）
+  - `/api/admin/links` 多返回 `tokenSource`（default / env / db）
+- 隐私（真实链接只给第一次打开的人）：
+  - `HEAD` / `Sec-Purpose: prefetch` 预取不再返回 302 + `Location`，改为 `200`「还有效」提示页 —— 拿 HEAD 探不出目标地址
+  - 链接用完（最后一次）/ 过期 → 立即把数据库里的 `target` 清空；过期被访问或定时清理时同样清空
+  - `/api/admin/links` 只返回 `targetHost`（域名），不再返回完整地址；失效后为空
+- 安全：管理令牌猜错按 IP 限流（`RATE_ADMIN_MAX`=10 / 5 分钟，超了 429；猜对不受影响）；
+  `/api/links/{code}` 查不存在的短码也走猜短码限流；响应头加 `Cross-Origin-Resource-Policy: same-origin`
+- 首页新增「免责声明 · 使用须知」（服务性质 / 合法使用 / 链接失效 / 隐私说明 / 风险提示 / 管理权利 / 免责条款 / 举报）
+- 修：本机记录里「链接已不存在」时显示 `undefined/undefined 次` 的小 bug
+- 测试 37 → 50 条
+
 ## v1.0.1 — 2026-12-25
 
 - 默认端口统一改成 **18321**（原来容器内 3000 / 宿主机映射 8080 都是容易冲突的常用端口）：

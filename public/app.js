@@ -273,7 +273,9 @@
       } else {
         parts.push('永不过期');
       }
-      if (status) {
+      // 只有拿到服务端状态（有 clicks 数字）才显示「已打开 N/M 次」；
+      // 链接已不存在时状态是 { status: 'missing' }，没有 clicks 字段 → 用本机记录里的次数
+      if (status && typeof status.clicks === 'number') {
         parts.push(`已打开 ${status.clicks}/${status.maxClicks === null ? '不限' : status.maxClicks} 次`);
       } else if (item.maxClicks === null) {
         parts.push('不限次数');

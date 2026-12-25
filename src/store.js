@@ -5,6 +5,9 @@
 //   「检查是否过期 / 次数是否用完 + 次数 +1 + 取回目标链接」
 // SQLite 的写操作是串行的，同一条链接被并发点开也只会成功一次，
 // 不会出现「一次性链接被两个人同时打开」的超发。
+//
+// 隐私：链接一旦失效（次数用完 / 过期）就立刻把 target 清空（wipeTarget），
+//       之后数据库里只剩短码和计数，谁也查不到真实链接。
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
@@ -34,6 +37,13 @@ export class LinkStore {
       ) STRICT;
 
       CREATE INDEX IF NOT EXISTS idx_links_expires ON links(expires_at);
+
+      -- 杂项设置（目前只有后台改过的管理密码哈希）
+      CREATE TABLE IF NOT EXISTS settings (
+        key        TEXT PRIMARY KEY,
+        value      TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
     `);
 
     // 预编译语句：一次准备，反复用
@@ -52,11 +62,26 @@ export class LinkStore {
     );
     this.stmtDelete = this.db.prepare('DELETE FROM links WHERE code = ?');
     this.stmtList = this.db.prepare('SELECT * FROM links ORDER BY created_at DESC, code LIMIT ?');
+    // 隐私：链接一旦失效（用完 / 过期）就把目标地址抹掉，之后谁也查不到真实链接
+    this.stmtWipeTarget = this.db.prepare("UPDATE links SET target = '' WHERE code = ? AND target <> ''");
+    this.stmtWipeDead = this.db.prepare(
+      `UPDATE links SET target = ''
+        WHERE target <> ''
+          AND ((expires_at IS NOT NULL AND expires_at <= ?)
+            OR (max_clicks IS NOT NULL AND clicks >= max_clicks))`,
+    );
     this.stmtPurge = this.db.prepare(
       `DELETE FROM links
         WHERE (expires_at IS NOT NULL AND expires_at < ?)
            OR (max_clicks IS NOT NULL AND clicks >= max_clicks AND COALESCE(last_click_at, created_at) < ?)`,
     );
+    // settings 表（后台密码等）
+    this.stmtGetSetting = this.db.prepare('SELECT value FROM settings WHERE key = ?');
+    this.stmtSetSetting = this.db.prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    );
+    this.stmtDelSetting = this.db.prepare('DELETE FROM settings WHERE key = ?');
     this.stmtStats = this.db.prepare(
       `SELECT
          COUNT(*) AS total,
@@ -98,11 +123,15 @@ export class LinkStore {
   consume(code, now) {
     const hit = this.stmtConsume.get(now, code, now);
     if (hit) {
+      const clicks = Number(hit.clicks);
+      const maxClicks = hit.max_clicks === null ? null : Number(hit.max_clicks);
+      // 这是最后一次机会：目标地址已经从 RETURNING 里取到了，立刻从库里抹掉
+      if (maxClicks !== null && clicks >= maxClicks) this.wipeTarget(code);
       return {
         outcome: 'ok',
         target: hit.target,
-        clicks: Number(hit.clicks),
-        maxClicks: hit.max_clicks === null ? null : Number(hit.max_clicks),
+        clicks,
+        maxClicks,
         expiresAt: hit.expires_at === null ? null : Number(hit.expires_at),
       };
     }
@@ -110,10 +139,21 @@ export class LinkStore {
     const row = this.find(code);
     if (!row) return { outcome: 'missing' };
     const status = LinkStore.statusOf(row, now);
-    if (status === 'expired') return { outcome: 'expired' };
-    if (status === 'used') return { outcome: 'used' };
+    if (status === 'expired') {
+      this.wipeTarget(code);
+      return { outcome: 'expired' };
+    }
+    if (status === 'used') {
+      this.wipeTarget(code);
+      return { outcome: 'used' };
+    }
     // 理论到不了这里（刚检查还是 active，却没更新成功：并发里被别的请求用掉了）
     return { outcome: 'used' };
+  }
+
+  /** 把一条链接的目标地址清空（失效后调用，只清一次） */
+  wipeTarget(code) {
+    this.stmtWipeTarget.run(code);
   }
 
   /** 仅查看状态、不扣次数（给链接预览 / HEAD 用，也给 /api/links/:code 用） */
@@ -121,6 +161,8 @@ export class LinkStore {
     const row = this.find(code);
     if (!row) return undefined;
     const status = LinkStore.statusOf(row, now);
+    // 失效的链接顺手把目标地址抹掉（过期了 / 用完了，真实链接就不该再留在库里）
+    if (status !== 'active') this.wipeTarget(code);
     return {
       code: row.code,
       status,
@@ -139,7 +181,21 @@ export class LinkStore {
     return Number(this.stmtDelete.run(code).changes) > 0;
   }
 
-  /** 最近创建的链接（管理接口用，含目标链接） */
+  // ---------- settings 表（后台密码哈希） ----------
+  getSetting(key) {
+    const row = this.stmtGetSetting.get(key);
+    return row ? row.value : undefined;
+  }
+
+  setSetting(key, value, now) {
+    this.stmtSetSetting.run(key, value, now);
+  }
+
+  deleteSetting(key) {
+    return Number(this.stmtDelSetting.run(key).changes) > 0;
+  }
+
+  /** 最近创建的链接（管理接口用；失效链接的 target 为空字符串） */
   list(limit) {
     return this.stmtList.all(limit).map((row) => ({
       code: row.code,
@@ -163,6 +219,7 @@ export class LinkStore {
 
   /** 清理早已失效的记录（过期或次数用完超过 retention 毫秒），返回删除条数 */
   purge(now, retentionMs) {
+    this.stmtWipeDead.run(now); // 先把失效链接的目标地址抹掉，再删老记录
     const cutoff = now - retentionMs;
     return Number(this.stmtPurge.run(cutoff, cutoff).changes);
   }
