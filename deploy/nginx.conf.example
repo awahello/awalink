@@ -1,6 +1,7 @@
 # ============================================================
 # awalink 反向代理示例（nginx）
-#   容器默认监听 127.0.0.1:18321（docker-compose.yml 里映射的）
+#   容器默认映射 0.0.0.0:18321（docker-compose.yml 里映射的）；同机 nginx 反代到 127.0.0.1:18321 即可
+#   不想对外暴露 18321：.env 里设 BIND_ADDR=127.0.0.1 就只绑本机
 #   证书用 certbot 申请：certbot --nginx -d l.example.com
 #   把这个文件拷到 /etc/nginx/conf.d/awalink.conf，改域名后 nginx -t && nginx -s reload
 # ============================================================

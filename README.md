@@ -48,7 +48,9 @@ docker compose logs awalink   # ★ 看启动横幅：首页地址 / 管理页�
 ────────────────────────────────────────────────────────────
 ```
 
-打开 `http://服务器IP:18321/` 就能用（默认只监听 127.0.0.1:18321，前面配 nginx 反代；也可以 `curl http://127.0.0.1:18321/healthz` 自检）。
+打开 `http://服务器IP:18321/` 就能用（默认映射 `0.0.0.0:18321`，直接可访问；也可以 `curl http://127.0.0.1:18321/healthz` 自检）。
+只想让本机 nginx 反代用、不对外暴露端口：`.env` 里设 `BIND_ADDR=127.0.0.1`；
+端口直接暴露公网、前面没挂反代时，建议再设 `TRUST_PROXY=0`（否则限流用的 IP 可被 `X-Forwarded-For` 伪造）。
 
 ### 方式二：直接 docker run
 
@@ -305,7 +307,8 @@ POST   /api/admin/password            # 修改管理密码 { "newPassword": "新
 
 ## 部署（HTTPS 反代示例）
 
-容器默认只绑 `127.0.0.1:18321`，前面挂 nginx 即可。示例见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)：
+容器默认映射 `0.0.0.0:18321`，前面挂 nginx 即可（同机 `proxy_pass http://127.0.0.1:18321`）。
+不想对外暴露 18321：`.env` 设 `BIND_ADDR=127.0.0.1`（只绑本机，由 nginx 对外）。示例见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)：
 
 ```nginx
 server {

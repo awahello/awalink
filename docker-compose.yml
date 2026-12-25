@@ -10,9 +10,10 @@ services:
     container_name: awalink
     restart: unless-stopped
     ports:
-      # 默认只绑本机 127.0.0.1:18321，由 nginx / Caddy 反代出去；
-      # 想直接对外就把 BIND_ADDR 改成 0.0.0.0（此时记得 TRUST_PROXY=0）
-      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-18321}:18321"
+      # 默认绑 0.0.0.0:18321 —— 装完直接 http://服务器IP:18321/ 就能访问，不用先配 nginx；
+      # 只想给本机 nginx / Caddy 反代用（不对外暴露端口）就把 BIND_ADDR 改成 127.0.0.1
+      # 端口直接暴露公网且前面没挂反代时，建议 .env 设 TRUST_PROXY=0（否则限流用的 IP 可被伪造）
+      - "${BIND_ADDR:-0.0.0.0}:${HOST_PORT:-18321}:18321"
     environment:
       PORT: 18321
       BASE_URL: ${BASE_URL:-}
