@@ -107,3 +107,11 @@ test('loadConfig：环境变量会被钳制到合理区间', () => {
 test('loadConfig：BASE_URL 去掉末尾斜杠', () => {
   assert.equal(loadConfig({ BASE_URL: 'https://l.example.com///' }).baseUrl, 'https://l.example.com');
 });
+
+test('loadConfig：失效链接默认 5 分钟删除、清理每 60 秒一次', () => {
+  const c = loadConfig({});
+  assert.equal(c.deadRetentionMs, 5 * 60 * 1000);
+  assert.equal(c.purgeIntervalMs, 60 * 1000);
+  assert.equal(loadConfig({ DEAD_RETENTION_MINUTES: '30' }).deadRetentionMs, 30 * 60 * 1000);
+  assert.equal(loadConfig({ PURGE_INTERVAL_SECONDS: '10' }).purgeIntervalMs, 10 * 1000);
+});

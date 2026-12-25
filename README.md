@@ -147,7 +147,8 @@ npm start
 | `RATE_MISS_WINDOW_SECONDS` | `60` | 猜短码限流窗口（秒） |
 | `RATE_ADMIN_MAX` | `10` | 管理令牌**猜错**的限流：每窗口每个 IP 最多错 N 次（超过回 429；猜对不受影响） |
 | `RATE_ADMIN_WINDOW_SECONDS` | `300` | 管理令牌猜错限流窗口（秒） |
-| `RETENTION_DAYS` | `7` | 失效（过期 / 用完）超过这么多天就从库里清掉 |
+| `DEAD_RETENTION_MINUTES` | `5` | 失效链接保留分钟数：**用完 / 过期超过这么多分钟就整条从数据库删掉**（默认 5 分钟；删掉后再打开是 404「链接不存在」） |
+| `PURGE_INTERVAL_SECONDS` | `60` | 清理任务多久扫一次（秒）。默认 60，保证失效链接 5 分钟左右就被删掉 |
 | `DEBUG` | `0` | `1` = 每个请求打一行日志（排查「谁把链接点掉了」） |
 
 Docker Compose 会读同目录 `.env`（照 `.env.example` 抄一份）。**`.env` 不要提交到 git。**
@@ -240,7 +241,7 @@ POST   /api/admin/password            # 修改管理密码 { "newPassword": "新
 
 | 路径 | 说明 |
 |---|---|
-| `GET /healthz` | `{"ok":true}`，Docker HEALTHCHECK 用 |
+| `GET /healthz` | `{"ok":true,"version":"1.1.1"}`，Docker HEALTHCHECK 用；**升级后看 version 就知道成没成** |
 | `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、`adminEnabled`、`adminUsingDefaultToken`） |
 | `GET /robots.txt` | 全站 Disallow |
 
@@ -305,7 +306,8 @@ server {
   - 跳转带 `Referrer-Policy: no-referrer`，短链地址不会泄露给目标网站
 - 限流三件套：创建接口（30 次 / 10 分钟 / IP）、猜不存在的短码（跳转 + `/api/links/{code}` 都算，60 次 / 分钟 / IP）、
   管理令牌猜错（10 次 / 5 分钟 / IP；猜对了不受影响，不会把自己锁在外面）。
-- 清理：每小时清一次「失效超过 `RETENTION_DAYS` 天」的记录；`/healthz` 给容器探活。
+- 清理：每 60 秒扫一次，**用完 / 过期超过 `DEAD_RETENTION_MINUTES`（默认 5 分钟）的链接整条删除**（不长期保存数据）；
+  `/healthz` 给容器探活并返回版本号。
 
 ---
 

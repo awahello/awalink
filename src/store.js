@@ -217,7 +217,7 @@ export class LinkStore {
     return { total, active: total - expired - used, expired, used };
   }
 
-  /** 清理早已失效的记录（过期或次数用完超过 retention 毫秒），返回删除条数 */
+  /** 清理已失效的链接：用完 / 过期超过 retentionMs 毫秒就整条删掉，返回删除条数 */
   purge(now, retentionMs) {
     this.stmtWipeDead.run(now); // 先把失效链接的目标地址抹掉，再删老记录
     const cutoff = now - retentionMs;

@@ -24,6 +24,7 @@ import { MAX_TARGET_LENGTH, ValidationError, normalizeTarget, parseCreateOptions
 import { RateLimiter } from './ratelimit.js';
 import { renderNotice, renderRedirectBody } from './pages.js';
 import { SETTING_ADMIN_TOKEN, adminState, checkAdminToken, hashPassword } from './admin.js';
+import { APP_VERSION } from './config.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 
@@ -367,10 +368,10 @@ export function createApp({ config, store, now = Date.now }) {
       console.log(`[awalink] ${method} ${pathname} ip=${ip} ua="${ua}"${purpose ? ` purpose=${purpose}` : ''}`);
     }
 
-    // 健康检查（给 Docker HEALTHCHECK / 探活用）
+    // 健康检查（给 Docker HEALTHCHECK / 探活用）；顺手带上版本号，方便确认升级成功
     if (pathname === '/healthz') {
       if (method !== 'GET' && !head) return sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET, HEAD' });
-      return sendJson(res, 200, { ok: true }, {}, head);
+      return sendJson(res, 200, { ok: true, version: APP_VERSION }, {}, head);
     }
 
     // 前端用到的参数（上限 / 默认值），改环境变量后页面自动跟着变

@@ -4,6 +4,10 @@
 // ============================================================
 
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
+
+// 版本号：直接读 package.json —— 升级后看启动横幅或 /healthz 就知道版本变没变
+export const APP_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 // 内置默认管理令牌（用户 2026-12-25 要求：/admin 不配置也能用默认密码进）
 // ⚠ 这个值是公开写在代码里的，任何知道它的人都能进管理页 → 管理页会提示去改 ADMIN_TOKEN
@@ -91,9 +95,9 @@ export function loadConfig(env = process.env) {
     // 调试日志：设为 1 时每个请求打一行（排查「谁把我的链接点掉了」用）
     debug: boolEnv(env.DEBUG, false),
 
-    // 失效链接的保留时长：过期/用完超过这个时间就清掉（页面依旧显示已失效）
-    retentionMs: intEnv(env.RETENTION_DAYS, 7, 1, 3650) * 86400 * 1000,
-    // 清理任务的执行间隔
-    purgeIntervalMs: intEnv(env.PURGE_INTERVAL_SECONDS, 3600, 10, 86400) * 1000,
+    // 失效链接保留多久：用完 / 过期超过这么多分钟就整条从数据库删掉（默认 5 分钟，不长期保存数据）
+    deadRetentionMs: intEnv(env.DEAD_RETENTION_MINUTES, 5, 1, 525600) * 60 * 1000,
+    // 清理任务的执行间隔（默认 60 秒扫一次，保证失效链接 5 分钟左右就被删掉）
+    purgeIntervalMs: intEnv(env.PURGE_INTERVAL_SECONDS, 60, 5, 86400) * 1000,
   });
 }

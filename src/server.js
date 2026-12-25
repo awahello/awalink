@@ -4,7 +4,7 @@
 // ============================================================
 
 import http from 'node:http';
-import { loadConfig } from './config.js';
+import { APP_VERSION, loadConfig } from './config.js';
 import { LinkStore } from './store.js';
 import { createApp } from './app.js';
 import { adminState, applyAdminReset } from './admin.js';
@@ -22,7 +22,7 @@ function printBanner(config, store) {
   else passwordLine = `管理密码：${config.adminToken}   ← 默认密码，登录后请到后台「修改密码」改掉`;
 
   console.log(line);
-  console.log('  awaLink 已启动');
+  console.log(`  awaLink v${APP_VERSION} 已启动`);
   console.log(`  首页      ${base}/`);
   console.log(`  管理页    ${base}/admin`);
   console.log(`  ${passwordLine}`);
@@ -46,10 +46,10 @@ function main() {
     console.log('[awalink] 已按 RESET_ADMIN_PASSWORD=1 重置管理密码（恢复为环境变量 / 默认令牌）');
   }
 
-  // 清理失效超过 RETENTION_DAYS 天的老记录（启动时也清一次）
+  // 清理已失效的链接：用完 / 过期超过 DEAD_RETENTION_MINUTES（默认 5 分钟）就整条删掉（启动时也清一次）
   const purge = () => {
     try {
-      const removed = store.purge(Date.now(), config.retentionMs);
+      const removed = store.purge(Date.now(), config.deadRetentionMs);
       if (removed > 0) console.log(`[awalink] 已清理失效记录 ${removed} 条`);
     } catch (err) {
       console.error('[awalink] 清理失败:', err);

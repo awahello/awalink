@@ -198,3 +198,36 @@ test('隐私：purge 也会先抹掉失效链接的目标地址', () => {
   assert.equal(store.find('p1').target, '');
   store.close();
 });
+
+test('用完的链接 5 分钟后被整条删除（默认策略：删了就是「链接不存在」）', () => {
+  const store = makeStore();
+  const MIN = 60 * 1000;
+  store.create({ code: 'del1', target: 'https://example.com/d1', now: NOW, expiresAt: null, maxClicks: 1 });
+  store.consume('del1', NOW + 1000); // 用完
+
+  // 4 分钟：还在（这期间再打开是 used / 410「已经用过了」）
+  assert.equal(store.purge(NOW + 1000 + 4 * MIN, 5 * MIN), 0);
+  assert.ok(store.find('del1'));
+  assert.equal(store.consume('del1', NOW + 1000 + 4 * MIN).outcome, 'used');
+
+  // 5 分钟：整条删掉 → 再打开就是 missing（404「链接不存在」）
+  assert.equal(store.purge(NOW + 1000 + 5 * MIN + 1, 5 * MIN), 1);
+  assert.equal(store.find('del1'), undefined);
+  assert.equal(store.consume('del1', NOW + 1000 + 5 * MIN + 2).outcome, 'missing');
+  store.close();
+});
+
+test('过期链接也是 5 分钟后删除；还有效的链接不受影响', () => {
+  const store = makeStore();
+  const MIN = 60 * 1000;
+  store.create({ code: 'del2', target: 'https://example.com/d2', now: NOW, expiresAt: NOW + 1000, maxClicks: 1 });
+  store.create({ code: 'alive', target: 'https://example.com/a', now: NOW, expiresAt: NOW + 60 * MIN, maxClicks: 1 });
+
+  assert.equal(store.purge(NOW + 1000 + 4 * MIN, 5 * MIN), 0);
+  assert.ok(store.find('del2'));
+
+  assert.equal(store.purge(NOW + 1000 + 5 * MIN + 1, 5 * MIN), 1);
+  assert.equal(store.find('del2'), undefined);
+  assert.ok(store.find('alive')); // 还有效的不动
+  store.close();
+});
