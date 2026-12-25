@@ -5,6 +5,8 @@
 [![ci](https://github.com/awahello/awalink/actions/workflows/ci.yml/badge.svg)](https://github.com/awahello/awalink/actions/workflows/ci.yml)
 [![docker](https://github.com/awahello/awalink/actions/workflows/docker-image.yml/badge.svg)](https://github.com/awahello/awalink/actions/workflows/docker-image.yml)
 
+**目录**：[快速开始](#快速开始) · [升级 / 更新版本](#升级--更新版本) · [卸载](#卸载) · [怎么用](#怎么用) · [环境变量](#环境变量) · [API](#api) · [部署](#部署https-反代示例) · [FAQ](#faq)
+
 - 输入网址 → 生成短链（形如 `https://你的域名/k7m2pqx9d`）
 - 默认 **一次性**：第一个人点开 302 跳转后，第二个人再点只看到「这条链接已经用过了」
 - 也可以设 **N 次**、**有效期**（5 分钟 ~ 365 天，或永不过期），两者同时生效、先到先失效
@@ -75,6 +77,60 @@ npm start
 打开 `http://localhost:18321/`。
 
 > 需要 Node ≥ 22.13（内置 `node:sqlite`）。不需要 `npm install`，没有第三方依赖。
+
+---
+
+## 升级 / 更新版本
+
+在服务器的部署目录（比如 `~/awalink`）执行：
+
+```bash
+cd ~/awalink
+git pull                                  # ① 拉最新代码
+docker compose up -d --build              # ② 重新构建镜像并重启容器
+docker compose logs awalink | tail -20    # ③ 看启动横幅：awaLink vX.Y.Z 已启动
+curl -s http://127.0.0.1:18321/healthz    # ④ {"ok":true,"version":"X.Y.Z"} 就是升级成功
+```
+
+- **数据不丢**：短链、打开次数、后台改过的管理密码都在 docker 卷 `awalink_awalink_data` 里，重建容器不受影响（只要部署目录还叫 `awalink`）。
+- **以后每次升级都是这两步**：`git pull` → `docker compose up -d --build`。
+- **怎么知道当前版本**：`curl -s http://127.0.0.1:18321/healthz` 看 `version`，或 `docker compose logs awalink | head -3` 看启动横幅。
+- **别用 `docker compose down -v`**：`-v` 会删掉数据卷（短链和后台密码全没）。
+- **`.env` 不会被覆盖**：新版本新增的环境变量都是可选的，不填用默认值；想用新变量照 `.env.example` 加。
+- **回退到旧版本**：`git log --oneline` 找到旧提交号 → `git checkout <提交号>` → `docker compose up -d --build`；回退完再 `git checkout main` 回到最新。
+- **当初是下载 zip 不是 git clone 的**（`git pull` 报 `not a git repository`）：
+
+```bash
+cd ~
+git clone https://github.com/awahello/awalink.git awalink-new
+cp awalink/.env awalink-new/.env 2>/dev/null || true
+cd awalink && docker compose down
+cd ~ && mv awalink awalink-old && mv awalink-new awalink
+cd awalink && docker compose up -d --build
+```
+
+> 目录名保持 `awalink`，数据卷 `awalink_awalink_data` 才认得上（compose 的卷名带目录名）。
+
+---
+
+## 卸载
+
+```bash
+cd ~/awalink
+docker compose down            # 停容器、删容器（数据卷保留）
+
+# 想连数据一起删干净：
+docker compose down -v         # 删掉数据卷 awalink_awalink_data（短链 + 后台密码全没）
+# 或者手动删卷：docker volume rm awalink_awalink_data
+# 顺手删掉本地镜像：docker image rm ghcr.io/awahello/awalink:latest
+
+cd ~ && rm -rf awalink         # 删掉代码目录
+```
+
+- 之前配过 nginx 反代：把 `/etc/nginx/conf.d/awalink.conf` 删掉（或注释掉），`nginx -t && nginx -s reload`。
+- 用 `docker run` 装的：`docker rm -f awalink`、`docker volume rm awalink_data`、`docker image rm ghcr.io/awahello/awalink:latest`。
+- 忘了卷叫什么：`docker volume ls | grep awalink`。
+- 卸载完 18321 端口就空出来了：`ss -lntp | grep 18321` 应该没输出。
 
 ---
 
