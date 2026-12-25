@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#4f46e5">
+  <title>管理 · awaLink</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <h1 class="logo"><span class="mark">awa</span>Link <small>管理</small></h1>
+    <p class="tagline">输入管理令牌（服务端环境变量 <code>ADMIN_TOKEN</code>）查看、删除已生成的链接。</p>
+  </header>
+
+  <!-- 输入管理令牌 -->
+  <section class="card" id="gate">
+    <form id="gate-form" novalidate>
+      <label class="field">
+        <span>管理令牌</span>
+        <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="ADMIN_TOKEN">
+      </label>
+      <p class="form-error" id="gate-error" role="alert" hidden></p>
+      <button class="btn primary" id="gate-submit" type="submit">进入</button>
+    </form>
+    <p class="form-note">令牌只保存在当前标签页（sessionStorage），关掉标签页就没了。</p>
+  </section>
+
+  <!-- 管理面板 -->
+  <section id="panel" hidden>
+    <div class="card stats" id="stats"></div>
+
+    <div class="card">
+      <div class="admin-head">
+        <h2>链接列表（最近 200 条）</h2>
+        <div>
+          <button class="btn small" id="refresh-btn" type="button">刷新</button>
+          <button class="btn small ghost" id="logout-btn" type="button">退出</button>
+        </div>
+      </div>
+      <p class="form-error" id="admin-error" role="alert" hidden></p>
+      <div class="table-wrap">
+        <table class="admin-table">
+          <thead>
+          <tr>
+            <th>短链</th>
+            <th>目标地址</th>
+            <th>状态</th>
+            <th>次数</th>
+            <th>创建</th>
+            <th>到期</th>
+            <th>操作</th>
+          </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p><a href="/">← 回首页</a></p>
+  </footer>
+</main>
+<script src="/admin.js" defer></script>
+</body>
+</html>

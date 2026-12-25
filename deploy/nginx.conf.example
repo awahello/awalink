@@ -1,0 +1,40 @@
+# ============================================================
+# awalink 反向代理示例（nginx）
+#   容器默认监听 127.0.0.1:8080（docker-compose.yml 里映射的）
+#   证书用 certbot 申请：certbot --nginx -d l.example.com
+#   把这个文件拷到 /etc/nginx/conf.d/awalink.conf，改域名后 nginx -t && nginx -s reload
+# ============================================================
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name l.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name l.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/l.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/l.example.com/privkey.pem;
+
+    # 短链跳转很小，不需要大请求体
+    client_max_body_size 64k;
+
+    # 把真实客户端 IP / 协议传给 awalink（服务端 TRUST_PROXY=1 时才会用）
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_read_timeout 30s;
+        # 短链跳转带 Cache-Control: no-store，这里不要给 /{code} 加缓存
+    }
+}

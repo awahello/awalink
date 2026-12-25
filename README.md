@@ -1,0 +1,306 @@
+# awaLink · 一次性 / 限时短链
+
+> 生成一条会「自己消失」的链接：对方点开就跳到你填的真实网址，**打开次数用完或到期后自动失效**。
+
+[![ci](https://github.com/awahello/awalink/actions/workflows/ci.yml/badge.svg)](https://github.com/awahello/awalink/actions/workflows/ci.yml)
+[![docker](https://github.com/awahello/awalink/actions/workflows/docker-image.yml/badge.svg)](https://github.com/awahello/awalink/actions/workflows/docker-image.yml)
+
+- 输入网址 → 生成短链（形如 `https://你的域名/k7m2pqx9d`）
+- 默认 **一次性**：第一个人点开 302 跳转后，第二个人再点只看到「这条链接已经用过了」
+- 也可以设 **N 次**、**有效期**（5 分钟 ~ 365 天，或永不过期），两者同时生效、先到先失效
+- 一个 `docker compose up -d` 就能跑：**Node 22 内置 SQLite，零 npm 依赖**
+- 自带管理页（`/admin`，用 `ADMIN_TOKEN` 进入）查看 / 删除链接
+- 单个小页面，手机 / 电脑都能用；浅色 / 深色自动跟随系统
+
+---
+
+## 快速开始
+
+### 方式一：Docker Compose（推荐）
+
+```bash
+git clone https://github.com/awahello/awalink.git
+cd awalink
+cp .env.example .env        # 按需改：BASE_URL、ADMIN_TOKEN
+docker compose up -d --build
+# 默认只监听 127.0.0.1:8080（前面配 nginx 反代）
+curl -i http://127.0.0.1:8080/healthz
+```
+
+打开 `http://服务器IP:8080/` 就能用。
+
+### 方式二：直接 docker run
+
+```bash
+docker run -d --name awalink --restart unless-stopped \
+  -p 8080:3000 \
+  -e BASE_URL=https://l.example.com \
+  -e ADMIN_TOKEN=换成你自己的长随机串 \
+  -e TRUST_PROXY=1 \
+  -v awalink_data:/data \
+  ghcr.io/awahello/awalink:latest
+```
+
+### 方式三：不用 Docker（本机 Node ≥ 22.13）
+
+```bash
+node --disable-warning=ExperimentalWarning src/server.js
+# 或者
+npm start
+```
+
+打开 `http://localhost:3000/`。
+
+> 需要 Node ≥ 22.13（内置 `node:sqlite`）。不需要 `npm install`，没有第三方依赖。
+
+---
+
+## 怎么用
+
+1. 打开首页，填「目标链接」（`https://…` 或直接写 `example.com/xxx`，没写协议自动补 `https://`）
+2. 选「有效期」（5 分钟 / 1 小时 / 1 天 / 7 天 / 30 天 / 自定义 / 永不过期）
+3. 选「可打开次数」（默认 **1 次**，也可 3 次 / 10 次 / 自定义 / 不限）
+4. 点「生成短链接」→ 复制短链发给对方
+
+对方打开短链 → 302 跳转到你的真实网址（同时扣掉 1 次）。
+次数用完 / 过期 / 被管理员删除后再访问，会看到对应的失效页（HTTP 410 / 404）。
+
+**本机生成记录**：首页下方会记下你在当前浏览器生成过的链接（localStorage，不上传服务器），
+点短链文字可复制，状态（还剩几次 / 还剩多久 / 已失效）会在打开页面时自动刷新。
+
+**管理页**（`/admin`）：填 `ADMIN_TOKEN` 后可以看统计、最近 200 条链接、删除某条（删除后立刻失效）。
+
+### 两个贴心细节
+
+| 情况 | 行为 |
+|---|---|
+| `HEAD` 请求、`Sec-Purpose: prefetch` 预取（浏览器预加载、部分聊天软件预览） | **只看状态，不扣次数** —— 不会把一次性链接提前「用掉」 |
+| 爬虫 / 搜索引擎 | 全站 `X-Robots-Tag: noindex` + `robots.txt` 全禁止，短链不会被收录 |
+
+> 注意：如果某个聊天软件用普通 GET 抓链接预览（不带头），仍会消耗一次。发一次性链接前可以先自己 HEAD 一下确认状态。
+
+---
+
+## 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `BASE_URL` | 空 | 对外地址，生成短链时拼在短码前面（如 `https://l.example.com`）。不填则按请求的 `Host` / `X-Forwarded-Proto` 自动推导 |
+| `ADMIN_TOKEN` | 空 | 管理令牌。留空 = `/admin` 与 `/api/admin/*` 关闭（返回 403） |
+| `TRUST_PROXY` | `1` | 是否信任反代的 `X-Forwarded-For` / `X-Forwarded-Proto`。在 nginx / CDN 后面保持 1；**直接暴露公网请设 0** |
+| `PORT` | `3000` | 容器内监听端口 |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `DATA_DIR` | `./data` | 数据目录（SQLite 文件 `awalink.sqlite` 放这里） |
+| `DB_FILE` | `$DATA_DIR/awalink.sqlite` | 直接指定数据库文件路径（可选） |
+| `MIN_TTL_SECONDS` | `10` | 有效期下限（秒） |
+| `MAX_TTL_SECONDS` | `31536000` | 有效期上限（秒，默认 365 天） |
+| `DEFAULT_TTL_SECONDS` | `86400` | 不传 `ttlSeconds` 时的默认有效期（1 天） |
+| `MAX_CLICKS` | `100000` | 可打开次数上限 |
+| `DEFAULT_MAX_CLICKS` | `1` | 不传 `maxClicks` 时的默认次数（1 = 一次性） |
+| `RATE_CREATE_MAX` | `30` | 创建接口限流：每窗口每个 IP 最多 N 次 |
+| `RATE_CREATE_WINDOW_SECONDS` | `600` | 创建限流窗口（秒） |
+| `RATE_MISS_MAX` | `60` | 猜不存在短码的限流：每窗口每个 IP 最多 N 次 |
+| `RATE_MISS_WINDOW_SECONDS` | `60` | 猜短码限流窗口（秒） |
+| `RETENTION_DAYS` | `7` | 失效（过期 / 用完）超过这么多天就从库里清掉 |
+| `DEBUG` | `0` | `1` = 每个请求打一行日志（排查「谁把链接点掉了」） |
+
+Docker Compose 会读同目录 `.env`（照 `.env.example` 抄一份）。**`.env` 不要提交到 git。**
+
+---
+
+## API
+
+所有接口都在同一个域名下，JSON 进 JSON 出。错误统一是 `{ "error": "…", "message": "中文说明" }`。
+
+### 创建短链
+
+```http
+POST /api/links
+Content-Type: application/json
+
+{ "url": "https://example.com/page", "ttlSeconds": 3600, "maxClicks": 1 }
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `url` | 是 | 目标链接，只接受 `http` / `https`；不写协议自动补 `https://`；最长 2048 字符 |
+| `ttlSeconds` | 否 | 有效期（秒）。不传 = 默认 1 天；`null` = 永不过期；范围 `MIN_TTL_SECONDS` ~ `MAX_TTL_SECONDS` |
+| `maxClicks` | 否 | 可打开次数。不传 = 1 次；`null` = 不限次数；范围 1 ~ `MAX_CLICKS` |
+
+响应 `201`：
+
+```json
+{
+  "code": "k7m2pqx9d",
+  "shortUrl": "https://l.example.com/k7m2pqx9d",
+  "target": "https://example.com/page",
+  "createdAt": 1798195786177,
+  "expiresAt": 1798199386177,
+  "ttlSeconds": 3600,
+  "maxClicks": 1
+}
+```
+
+```bash
+curl -sS -X POST https://l.example.com/api/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/page","ttlSeconds":3600,"maxClicks":1}'
+```
+
+### 打开短链
+
+```http
+GET /{code}
+```
+
+| 结果 | 响应 |
+|---|---|
+| 有效 | `302 Found`，`Location: 目标地址`，`Cache-Control: no-store`（不缓存，避免「第二次失效」被缓存吞掉） |
+| 次数用完 | `410 Gone`，中文提示页「这条链接已经用过了」 |
+| 已过期 | `410 Gone`，中文提示页「这条链接已过期」 |
+| 不存在 / 被删 | `404 Not Found`，中文提示页「链接不存在」 |
+| 短码探测太频繁 | `429 Too Many Requests` |
+
+### 查看状态（不扣次数，也不返回目标地址）
+
+```http
+GET /api/links/{code}
+```
+
+```json
+{ "code": "k7m2pqx9d", "status": "active", "clicks": 0, "maxClicks": 1, "remainingClicks": 1,
+  "createdAt": 1798195786177, "expiresAt": 1798199386177, "expiresInMs": 3599900 }
+```
+
+`status`：`active` / `used` / `expired`。
+
+### 管理接口（需 `Authorization: Bearer <ADMIN_TOKEN>`）
+
+```http
+GET    /api/admin/links?limit=200     # { stats: {total, active, used, expired}, links: [...] }
+DELETE /api/admin/links/{code}        # { ok: true, deleted: "k7m2pqx9d" }
+```
+
+没设 `ADMIN_TOKEN` 时返回 `403 admin_disabled`；令牌不对返回 `401`。
+
+### 其它
+
+| 路径 | 说明 |
+|---|---|
+| `GET /healthz` | `{"ok":true}`，Docker HEALTHCHECK 用 |
+| `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、是否开了管理接口） |
+| `GET /robots.txt` | 全站 Disallow |
+
+---
+
+## 部署（HTTPS 反代示例）
+
+容器默认只绑 `127.0.0.1:8080`，前面挂 nginx 即可。示例见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name l.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/l.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/l.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+然后在 `.env` 里写 `BASE_URL=https://l.example.com`、`TRUST_PROXY=1`。
+
+**上 CDN / Cloudflare 时**：不要给短链路径开缓存（`Cache-Control: no-store` 已经声明了，但有的 CDN 会忽略 —— 在缓存规则里把 `/*` 设为「不缓存 / 绕过」即可），否则「第二次就失效」可能被边缘缓存挡住。
+
+**备份**：整个 `awalink.sqlite`（含 `-wal` / `-shm`）就是全部数据，停容器后拷走即可。
+
+---
+
+## 设计细节（为什么不会「一次链接被两个人同时打开」）
+
+- 扣次数是一条 SQL 原子完成的：
+
+  ```sql
+  UPDATE links SET clicks = clicks + 1, last_click_at = ?
+   WHERE code = ?
+     AND (expires_at IS NULL OR expires_at > ?)
+     AND (max_clicks IS NULL OR clicks < max_clicks)
+  RETURNING target, clicks, max_clicks, expires_at
+  ```
+
+  SQLite 写操作串行，`UPDATE … RETURNING` 要么改到 1 行（成功跳转）要么 0 行（失败后再查原因）。
+  20 个请求同时点一条一次性链接，只有 1 个拿到 302（测试里覆盖了）。
+- 短码：31 个字符的字母表（去掉了容易看错的 `i l o 0 1`），9 位，约 `31^9 ≈ 2.6×10¹³` 种；
+  随机数用 `crypto.randomInt`。猜不存在的短码会被限流（默认 60 次 / 分钟 / IP）。
+- 短码撞车：`INSERT OR IGNORE`，撞了就换一个重试，不会覆盖别人的链接。
+- 安全：目标链接只放行 `http/https`（`javascript:` / `data:` / 带账号密码的链接都拒绝）；
+  全站 CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`；
+  跳转响应 `no-store`；静态资源走白名单映射（不存在路径穿越）；所有页面文本都经过转义 / `textContent`。
+- 清理：每小时清一次「失效超过 `RETENTION_DAYS` 天」的记录；`/healthz` 给容器探活。
+
+---
+
+## 开发与测试
+
+```bash
+npm test          # node --test：37 条测试（校验 / 存储 / 限流 / 接口全流程）
+npm run dev       # --watch 改代码自动重启
+sh scripts/secret-guard.sh --all   # 密钥扫描（CI 也跑）
+```
+
+测试覆盖：URL 校验与协议白名单、次数 / 有效期边界、并发点一次性链接只成功一次、
+HEAD / 预取不扣次数、过期与用完的状态、限流 429、管理接口 401/403/删除、
+CSP 与安全头、ETag 304、路径穿越、XSS 转义。
+
+```
+.
+├── src/
+│   ├── server.js      入口：读配置 → 开 SQLite → 起 HTTP → 定时清理
+│   ├── app.js         路由与全部接口逻辑
+│   ├── store.js       SQLite 数据层（原子扣次数）
+│   ├── validate.js    目标链接 / 选项校验
+│   ├── ratelimit.js   内存限流器
+│   ├── pages.js       失效提示页（服务端渲染，自包含样式）
+│   ├── codes.js       短码生成
+│   └── config.js      环境变量 → 配置
+├── public/            首页 / 管理页 / 样式 / 脚本 / 图标（无构建步骤）
+├── test/              node:test 测试
+├── deploy/            nginx 反代示例
+├── scripts/           secret-guard.sh（提交前密钥扫描）
+├── Dockerfile · docker-compose.yml · docker-entrypoint.sh
+└── .github/workflows/ ci.yml（测试）· docker-image.yml（推 ghcr.io）
+```
+
+---
+
+## FAQ
+
+**Q：链接能「撤回」吗？**
+能。`/admin` 里删除，或 `DELETE /api/admin/links/{code}`，删完立刻 404。
+
+**Q：为什么「永不过期 + 不限次数」也能生成？**
+可以，那就是一条普通短链。想临时就用「次数」或「有效期」任意一个限制。
+
+**Q：数据存在哪？**
+SQLite 单文件（默认 `/data/awalink.sqlite`，WAL 模式）。没有任何外部依赖。
+
+**Q：支持自定义短码 / 自定义域名吗？**
+不支持自定义短码（防碰撞、防钓鱼占用）。自定义域名用 `BASE_URL` 即可（反代到同一个服务）。
+
+**Q：Node 报 `node:sqlite` 找不到？**
+Node 版本太低，需要 ≥ 22.13。
+
+---
+
+## License
+
+[MIT](LICENSE)

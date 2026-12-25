@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 语法检查（node --check）
+        run: for f in src/*.js public/*.js test/*.js; do node --check "$f"; done
+
+      - name: 单元 / 接口测试
+        run: node --disable-warning=ExperimentalWarning --test
+
+      - name: 密钥扫描
+        run: sh scripts/secret-guard.sh --all

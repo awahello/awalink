@@ -1,0 +1,155 @@
+// 数据层测试：一次性 / 次数 / 过期 / 清理 / 并发
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { LinkStore } from '../src/store.js';
+
+const NOW = 1_700_000_000_000;
+
+function makeStore() {
+  return new LinkStore(':memory:');
+}
+
+test('一次性链接：第一次 ok，第二次 used', () => {
+  const store = makeStore();
+  assert.equal(store.create({ code: 'aaa', target: 'https://example.com', now: NOW, expiresAt: null, maxClicks: 1 }), true);
+
+  const first = store.consume('aaa', NOW + 1000);
+  assert.equal(first.outcome, 'ok');
+  assert.equal(first.target, 'https://example.com');
+  assert.equal(first.clicks, 1);
+
+  const second = store.consume('aaa', NOW + 2000);
+  assert.equal(second.outcome, 'used');
+  store.close();
+});
+
+test('短码撞了不能覆盖原链接（返回 false）', () => {
+  const store = makeStore();
+  assert.equal(store.create({ code: 'same', target: 'https://a.example/', now: NOW, expiresAt: null, maxClicks: 1 }), true);
+  assert.equal(store.create({ code: 'same', target: 'https://b.example/', now: NOW, expiresAt: null, maxClicks: 1 }), false);
+  assert.equal(store.find('same').target, 'https://a.example/');
+  store.close();
+});
+
+test('maxClicks = 3：恰好能打开 3 次', () => {
+  const store = makeStore();
+  store.create({ code: 'three', target: 'https://example.com', now: NOW, expiresAt: null, maxClicks: 3 });
+  assert.equal(store.consume('three', NOW + 1).outcome, 'ok');
+  assert.equal(store.consume('three', NOW + 2).outcome, 'ok');
+  assert.equal(store.consume('three', NOW + 3).outcome, 'ok');
+  assert.equal(store.consume('three', NOW + 4).outcome, 'used');
+  store.close();
+});
+
+test('maxClicks = null：不限次数', () => {
+  const store = makeStore();
+  store.create({ code: 'many', target: 'https://example.com', now: NOW, expiresAt: null, maxClicks: null });
+  for (let i = 0; i < 10; i += 1) assert.equal(store.consume('many', NOW + i).outcome, 'ok');
+  assert.equal(store.find('many').clicks, 10);
+  store.close();
+});
+
+test('过期：expires_at <= now 就算过期（边界取等号）', () => {
+  const store = makeStore();
+  store.create({ code: 'ttl', target: 'https://example.com', now: NOW, expiresAt: NOW + 1000, maxClicks: 1 });
+  assert.equal(store.consume('ttl', NOW + 999).outcome, 'ok');
+
+  store.create({ code: 'ttl2', target: 'https://example.com', now: NOW, expiresAt: NOW + 1000, maxClicks: 1 });
+  assert.equal(store.consume('ttl2', NOW + 1000).outcome, 'expired');
+  assert.equal(store.consume('ttl2', NOW + 5000).outcome, 'expired');
+  assert.equal(store.find('ttl2').clicks, 0); // 过期链接不会扣次数
+  store.close();
+});
+
+test('peek 只看状态、不扣次数', () => {
+  const store = makeStore();
+  store.create({ code: 'peek', target: 'https://example.com', now: NOW, expiresAt: NOW + 60_000, maxClicks: 2 });
+
+  const p1 = store.peek('peek', NOW + 1);
+  assert.equal(p1.status, 'active');
+  assert.equal(p1.clicks, 0);
+  assert.equal(p1.remainingClicks, 2);
+  assert.equal(p1.expiresInMs, 59_999);
+
+  store.consume('peek', NOW + 2);
+  const p2 = store.peek('peek', NOW + 3);
+  assert.equal(p2.clicks, 1);
+  assert.equal(p2.remainingClicks, 1);
+
+  store.consume('peek', NOW + 4);
+  assert.equal(store.peek('peek', NOW + 5).status, 'used');
+  assert.equal(store.peek('peek', NOW + 61_000).status, 'expired'); // 过期优先
+  assert.equal(store.peek('nope', NOW), undefined);
+  store.close();
+});
+
+test('并发消耗一次性链接：只有 1 个成功', async () => {
+  const store = makeStore();
+  store.create({ code: 'race', target: 'https://example.com', now: NOW, expiresAt: null, maxClicks: 1 });
+  const results = await Promise.all(
+    Array.from({ length: 20 }, () => Promise.resolve().then(() => store.consume('race', NOW + 1).outcome)),
+  );
+  assert.equal(results.filter((r) => r === 'ok').length, 1);
+  assert.equal(results.filter((r) => r === 'used').length, 19);
+  assert.equal(store.find('race').clicks, 1);
+  store.close();
+});
+
+test('remove / list / stats', () => {
+  const store = makeStore();
+  store.create({ code: 'live', target: 'https://a.example/', now: NOW, expiresAt: null, maxClicks: 1 });
+  store.create({ code: 'gone', target: 'https://b.example/', now: NOW, expiresAt: NOW + 10, maxClicks: 1 });
+  store.create({ code: 'spent', target: 'https://c.example/', now: NOW, expiresAt: null, maxClicks: 1 });
+  store.consume('spent', NOW + 1);
+
+  const t = NOW + 100;
+  const stats = store.stats(t);
+  assert.deepEqual(stats, { total: 3, active: 1, expired: 1, used: 1 });
+
+  const list = store.list(10);
+  assert.equal(list.length, 3);
+  assert.ok(list.every((l) => typeof l.target === 'string'));
+
+  assert.equal(store.remove('live'), true);
+  assert.equal(store.remove('live'), false);
+  assert.equal(store.find('live'), undefined);
+  store.close();
+});
+
+test('purge：只清掉失效超过保留期的记录', () => {
+  const store = makeStore();
+  const DAY = 86400 * 1000;
+  store.create({ code: 'keep-active', target: 'https://a.example/', now: NOW, expiresAt: null, maxClicks: null });
+  store.create({ code: 'old-expired', target: 'https://b.example/', now: NOW, expiresAt: NOW + 1000, maxClicks: 1 });
+  store.create({ code: 'new-expired', target: 'https://c.example/', now: NOW, expiresAt: NOW + 20 * DAY, maxClicks: 1 });
+  store.create({ code: 'old-used', target: 'https://d.example/', now: NOW, expiresAt: null, maxClicks: 1 });
+  store.consume('old-used', NOW + 10);
+
+  const removed = store.purge(NOW + 10 * DAY, 7 * DAY); // 保留 7 天
+  assert.equal(removed, 2); // old-expired + old-used
+  assert.ok(store.find('keep-active'));
+  assert.ok(store.find('new-expired'));
+  assert.equal(store.find('old-expired'), undefined);
+  assert.equal(store.find('old-used'), undefined);
+  store.close();
+});
+
+test('落盘后重开还在（SQLite 持久化）', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'awalink-store-'));
+  const file = join(dir, 'test.sqlite');
+  const s1 = new LinkStore(file);
+  s1.create({ code: 'persist', target: 'https://example.com', now: NOW, expiresAt: null, maxClicks: 1 });
+  s1.consume('persist', NOW + 1);
+  s1.close();
+
+  const s2 = new LinkStore(file);
+  const row = s2.find('persist');
+  assert.equal(row.clicks, 1);
+  assert.equal(s2.consume('persist', NOW + 2).outcome, 'used');
+  s2.close();
+  rmSync(dir, { recursive: true, force: true });
+});

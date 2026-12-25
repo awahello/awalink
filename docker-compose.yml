@@ -1,0 +1,42 @@
+# ============================================================
+# awaLink · docker compose
+#   docker compose up -d --build
+# 参数放 .env（照 .env.example 抄一份，别提交到 git）
+# ============================================================
+services:
+  awalink:
+    build: .
+    image: ghcr.io/awahello/awalink:latest
+    container_name: awalink
+    restart: unless-stopped
+    ports:
+      # 默认只绑本机 127.0.0.1:8080，由 nginx / Caddy 反代出去；
+      # 想直接对外就把 BIND_ADDR 改成 0.0.0.0（此时记得 TRUST_PROXY=0）
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:3000"
+    environment:
+      PORT: 3000
+      BASE_URL: ${BASE_URL:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      MIN_TTL_SECONDS: ${MIN_TTL_SECONDS:-}
+      MAX_TTL_SECONDS: ${MAX_TTL_SECONDS:-}
+      DEFAULT_TTL_SECONDS: ${DEFAULT_TTL_SECONDS:-}
+      MAX_CLICKS: ${MAX_CLICKS:-}
+      DEFAULT_MAX_CLICKS: ${DEFAULT_MAX_CLICKS:-}
+      RATE_CREATE_MAX: ${RATE_CREATE_MAX:-}
+      RATE_CREATE_WINDOW_SECONDS: ${RATE_CREATE_WINDOW_SECONDS:-}
+      RATE_MISS_MAX: ${RATE_MISS_MAX:-}
+      RATE_MISS_WINDOW_SECONDS: ${RATE_MISS_WINDOW_SECONDS:-}
+      RETENTION_DAYS: ${RETENTION_DAYS:-}
+      DEBUG: ${DEBUG:-}
+    volumes:
+      - awalink_data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  awalink_data:

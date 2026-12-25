@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#4f46e5">
+  <title>awaLink · 一次性 / 限时短链</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <h1 class="logo"><span class="mark">awa</span>Link</h1>
+    <p class="tagline">生成一条会「自己消失」的链接：点开就跳到目标页面，次数或时间用完自动失效。</p>
+  </header>
+
+  <!-- 生成表单 -->
+  <section class="card">
+    <form id="create-form" novalidate>
+      <label class="field">
+        <span>目标链接</span>
+        <input id="url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="https://example.com/page 或 example.com/page" maxlength="2048" required>
+      </label>
+
+      <div class="row">
+        <label class="field">
+          <span>有效期</span>
+          <select id="ttl">
+            <option value="300">5 分钟</option>
+            <option value="3600">1 小时</option>
+            <option value="86400" selected>1 天</option>
+            <option value="604800">7 天</option>
+            <option value="2592000">30 天</option>
+            <option value="custom">自定义…</option>
+            <option value="never">永不过期</option>
+          </select>
+        </label>
+        <label class="field custom" id="ttl-custom" hidden>
+          <span>自定义有效期（分钟）</span>
+          <input id="ttl-minutes" type="number" min="1" step="1" inputmode="numeric" placeholder="例如 60">
+        </label>
+
+        <label class="field">
+          <span>可打开次数</span>
+          <select id="clicks">
+            <option value="1" selected>1 次（点开即失效）</option>
+            <option value="3">3 次</option>
+            <option value="10">10 次</option>
+            <option value="custom">自定义…</option>
+            <option value="never">不限次数</option>
+          </select>
+        </label>
+        <label class="field custom" id="clicks-custom" hidden>
+          <span>自定义次数</span>
+          <input id="clicks-count" type="number" min="1" step="1" inputmode="numeric" placeholder="例如 5">
+        </label>
+      </div>
+
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+      <p class="form-note" id="form-note"></p>
+      <button class="btn primary" id="submit-btn" type="submit">生成短链接</button>
+    </form>
+
+    <!-- 生成结果 -->
+    <div class="result" id="result" hidden>
+      <div class="result-head">
+        <span>链接已生成</span>
+        <span class="badge" id="result-badge"></span>
+      </div>
+      <div class="short-row">
+        <input class="short-url" id="short-url" type="text" readonly aria-label="生成的短链接">
+        <button class="btn" id="copy-btn" type="button">复制</button>
+      </div>
+      <p class="result-meta" id="result-meta"></p>
+      <button class="btn ghost" id="again-btn" type="button">再生成一条</button>
+    </div>
+  </section>
+
+  <!-- 本机生成记录（只存浏览器 localStorage，不上传服务器） -->
+  <section class="card" id="history-card" hidden>
+    <div class="history-head">
+      <h2>本机生成记录</h2>
+      <button class="btn small ghost" id="history-clear" type="button">清空记录</button>
+    </div>
+    <p class="form-note history-note">只保存在当前浏览器里；点短链文字即可复制。是否还有效会在打开页面时刷新。</p>
+    <ul class="history-list" id="history-list"></ul>
+  </section>
+
+  <footer class="foot">
+    <p>链接到期或被打开指定次数后会直接显示「已失效」，无法恢复。<br>请勿用本服务传播违规内容。</p>
+  </footer>
+</main>
+<script src="/app.js" defer></script>
+</body>
+</html>
