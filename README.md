@@ -41,6 +41,10 @@ docker run -d --name awalink --restart unless-stopped \
   ghcr.io/awahello/awalink:latest
 ```
 
+> 镜像由 GitHub Actions 推到 ghcr.io。若 `docker pull` 提示 `unauthorized`，
+> 说明这个包还是私有的：GitHub → 右上角头像 → **Packages** → `awalink` → **Package settings** →
+> Change visibility → Public（点一次就好）。不想折腾就直接用方式一，`docker compose up -d --build` 本地构建、不依赖 ghcr。
+
 ### 方式三：不用 Docker（本机 Node ≥ 22.13）
 
 ```bash
