@@ -1,6 +1,6 @@
 # ============================================================
 # awalink 反向代理示例（nginx）
-#   容器默认监听 127.0.0.1:8080（docker-compose.yml 里映射的）
+#   容器默认监听 127.0.0.1:18321（docker-compose.yml 里映射的）
 #   证书用 certbot 申请：certbot --nginx -d l.example.com
 #   把这个文件拷到 /etc/nginx/conf.d/awalink.conf，改域名后 nginx -t && nginx -s reload
 # ============================================================
@@ -31,7 +31,7 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:18321;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_read_timeout 30s;

@@ -96,7 +96,7 @@ test('loadConfig：环境变量会被钳制到合理区间', () => {
     RATE_CREATE_MAX: '0',
     TRUST_PROXY: '0',
   });
-  assert.equal(c.port, 3000); // 非法回落
+  assert.equal(c.port, 18321); // 非法回落
   assert.equal(c.minTtlSeconds, 10);
   assert.equal(c.maxTtlSeconds, 10);
   assert.equal(c.defaultTtlSeconds, 10);

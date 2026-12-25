@@ -11,7 +11,7 @@ FROM node:22-alpine
 RUN apk add --no-cache su-exec
 
 ENV NODE_ENV=production \
-    PORT=3000 \
+    PORT=18321 \
     HOST=0.0.0.0 \
     DATA_DIR=/data
 
@@ -27,11 +27,11 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
  && mkdir -p /data \
  && chown -R node:node /data /app
 
-EXPOSE 3000
+EXPOSE 18321
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||18321)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "--disable-warning=ExperimentalWarning", "src/server.js"]

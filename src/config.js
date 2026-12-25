@@ -34,7 +34,7 @@ export function loadConfig(env = process.env) {
   const defaultMaxClicks = intEnv(env.DEFAULT_MAX_CLICKS, 1, 1, maxClicks);
 
   return Object.freeze({
-    port: intEnv(env.PORT, 3000, 0, 65535),
+    port: intEnv(env.PORT, 18321, 0, 65535), // 默认 18321：避开常见的 3000 / 8080
     host: (env.HOST || '0.0.0.0').trim() || '0.0.0.0',
 
     // 数据存储：SQLite 单文件

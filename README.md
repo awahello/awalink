@@ -29,17 +29,17 @@ git clone https://github.com/awahello/awalink.git
 cd awalink
 cp .env.example .env        # 按需改：BASE_URL、ADMIN_TOKEN
 docker compose up -d --build
-# 默认只监听 127.0.0.1:8080（前面配 nginx 反代）
-curl -i http://127.0.0.1:8080/healthz
+# 默认只监听 127.0.0.1:18321（避开 8080 / 3000 这类常见端口；前面配 nginx 反代）
+curl -i http://127.0.0.1:18321/healthz
 ```
 
-打开 `http://服务器IP:8080/` 就能用。
+打开 `http://服务器IP:18321/` 就能用。
 
 ### 方式二：直接 docker run
 
 ```bash
 docker run -d --name awalink --restart unless-stopped \
-  -p 8080:3000 \
+  -p 18321:18321 \
   -e BASE_URL=https://l.example.com \
   -e ADMIN_TOKEN=换成你自己的长随机串 \
   -e TRUST_PROXY=1 \
@@ -59,7 +59,7 @@ node --disable-warning=ExperimentalWarning src/server.js
 npm start
 ```
 
-打开 `http://localhost:3000/`。
+打开 `http://localhost:18321/`。
 
 > 需要 Node ≥ 22.13（内置 `node:sqlite`）。不需要 `npm install`，没有第三方依赖。
 
@@ -98,7 +98,7 @@ npm start
 | `BASE_URL` | 空 | 对外地址，生成短链时拼在短码前面（如 `https://l.example.com`）。不填则按请求的 `Host` / `X-Forwarded-Proto` 自动推导 |
 | `ADMIN_TOKEN` | 空 | 管理令牌。留空 = `/admin` 与 `/api/admin/*` 关闭（返回 403） |
 | `TRUST_PROXY` | `1` | 是否信任反代的 `X-Forwarded-For` / `X-Forwarded-Proto`。在 nginx / CDN 后面保持 1；**直接暴露公网请设 0** |
-| `PORT` | `3000` | 容器内监听端口 |
+| `PORT` | `18321` | 监听端口（容器内 / 本地运行都默认 18321） |
 | `HOST` | `0.0.0.0` | 监听地址 |
 | `DATA_DIR` | `./data` | 数据目录（SQLite 文件 `awalink.sqlite` 放这里） |
 | `DB_FILE` | `$DATA_DIR/awalink.sqlite` | 直接指定数据库文件路径（可选） |
@@ -205,7 +205,7 @@ DELETE /api/admin/links/{code}        # { ok: true, deleted: "k7m2pqx9d" }
 
 ## 部署（HTTPS 反代示例）
 
-容器默认只绑 `127.0.0.1:8080`，前面挂 nginx 即可。示例见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)：
+容器默认只绑 `127.0.0.1:18321`，前面挂 nginx 即可。示例见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)：
 
 ```nginx
 server {
@@ -216,7 +216,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/l.example.com/privkey.pem;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:18321;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_set_header Host              $host;

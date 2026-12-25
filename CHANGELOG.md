@@ -1,5 +1,11 @@
 # 更新日志
 
+## v1.0.1 — 2026-12-25
+
+- 默认端口统一改成 **18321**（原来容器内 3000 / 宿主机映射 8080 都是容易冲突的常用端口）：
+  `PORT` 默认值、Dockerfile `EXPOSE` / `HEALTHCHECK`、docker-compose 映射（`HOST_PORT` 默认 18321）一起改
+- 想换端口：`.env` 里设 `HOST_PORT=xxxx`（宿主机）和/或 `PORT=xxxx`（容器内）
+
 ## v1.0.0 — 2026-12-25
 
 首个版本。
