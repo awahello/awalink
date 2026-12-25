@@ -26,3 +26,6 @@ Thumbs.db
 .idea/
 .vscode/
 .claude/
+
+# 项目总账（本地内部文档，不进公开仓库）
+待办-总账.md
