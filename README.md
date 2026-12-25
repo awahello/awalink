@@ -162,6 +162,34 @@ cd ~ && rm -rf awalink         # 删掉代码目录
 | 忘了密码 | 服务器上设 `RESET_ADMIN_PASSWORD=1` 重启一次（`RESET_ADMIN_PASSWORD=1 docker compose up -d`），后台改的密码会被清掉，回到 `ADMIN_TOKEN` / 默认 `awalink`；重置完把这一行去掉 |
 | 关掉管理接口 | `.env` 设 `ADMIN_TOKEN=off`（`/admin`、`/api/admin/*` 全部 403） |
 
+### 改了密码登不上？命令行救援
+
+在服务器部署目录跑（读写的 SQLite 就是服务器进程正在用的那一份）：
+
+```bash
+docker compose exec awalink node src/admin-cli.js status
+```
+
+会打印：当前管理密码来源（`default` / `env` / `db` / `off`）、数据库里有没有后台密码（最后修改时间）、
+`ADMIN_TOKEN` 环境变量、`RESET_ADMIN_PASSWORD`、链接数。
+
+```bash
+# 直接把密码改成新的（绕过网页，写的就是服务器正在用的库）
+docker compose exec awalink node src/admin-cli.js set-password 你的新密码
+
+# 清掉后台密码，回到环境变量 / 默认 awalink
+docker compose exec awalink node src/admin-cli.js reset
+```
+
+登不上的常见原因（`status` 一眼能看出来）：
+
+| 现象 | 原因 / 解决 |
+|---|---|
+| 来源是 `default`（改完怎么又回默认了） | `.env` 里 `RESET_ADMIN_PASSWORD=1` 没去掉（每次重启都重置）；或者数据卷被重建过（`docker compose down -v` / 换了目录名 / 1Panel 里新建了编排） |
+| 来源是 `db`，但你输的是 `.env` 里 `ADMIN_TOKEN` 的值 | 后台改过密码后**以后台密码为准**，`ADMIN_TOKEN` 不生效（启动横幅会提示）→ 用后台密码登录，或 `admin-cli.js reset` 清掉后台密码 |
+| 启动横幅版本号不是最新的 | 升级没加 `--build`，容器还是旧镜像：`docker compose up -d --build` |
+| 输对了还是 401 | 看有没有大小写 / 复制带了不可见字符；用 `admin-cli.js set-password` 重设一个简单的再试 |
+
 ### 两个贴心细节
 
 | 情况 | 行为 |

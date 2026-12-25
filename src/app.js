@@ -23,7 +23,7 @@ import { CODE_LENGTH, CODE_RE, generateCode } from './codes.js';
 import { MAX_TARGET_LENGTH, ValidationError, normalizeTarget, parseCreateOptions } from './validate.js';
 import { RateLimiter } from './ratelimit.js';
 import { renderNotice, renderRedirectBody } from './pages.js';
-import { SETTING_ADMIN_TOKEN, adminState, checkAdminToken, hashPassword } from './admin.js';
+import { SETTING_ADMIN_TOKEN, adminState, checkAdminToken, hashPassword, verifyPassword } from './admin.js';
 import { APP_VERSION } from './config.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -477,6 +477,11 @@ export function createApp({ config, store, now = Date.now }) {
         return sendJson(res, 400, { error: 'invalid_input', message: '这个密码会被当成「关闭管理接口」，请换一个' });
       }
       store.setSetting(SETTING_ADMIN_TOKEN, hashPassword(next), t);
+      // 写完立刻读回来校验一遍：确认真的落库了、也能校验通过（防止「提示成功但其实没保存」）
+      if (!verifyPassword(next, store.getSetting(SETTING_ADMIN_TOKEN) || '')) {
+        console.error('[awalink] 管理密码写入后校验失败：数据库可能不可写');
+        return sendJson(res, 500, { error: 'password_save_failed', message: '密码保存后校验失败，请重试；还不行就看容器日志' });
+      }
       console.log('[awalink] 管理密码已在后台修改（新密码立即生效，旧密码作废）');
       return sendJson(res, 200, { ok: true, tokenSource: 'db' });
     }

@@ -1,5 +1,16 @@
 # 更新日志
 
+## v1.1.4 — 2026-12-25
+
+- 新增管理密码命令行工具 `src/admin-cli.js`（容器里直接跑，读写服务器正在用的那份 SQLite）：
+  - `docker compose exec awalink node src/admin-cli.js status` —— 看当前管理密码来源（default / env / db / off）、
+    数据库里有没有后台密码（最后修改时间）、环境变量 ADMIN_TOKEN、RESET_ADMIN_PASSWORD、链接数
+  - `... set-password <新密码>` —— 直接设置后台密码（绕过网页；写完立刻读回校验）
+  - `... reset` —— 清掉后台密码（回到环境变量 / 默认 awalink）
+- 后台改密码（POST /api/admin/password）写库后立刻读回校验，失败回 500 而不是假成功
+- 启动横幅：后台密码生效、而环境变量 ADMIN_TOKEN 也设了时，提示「已被后台密码覆盖，不生效」
+- README 新增「改了密码登不上？命令行救援」；测试 53 → 57 条
+
 ## v1.1.3 — 2026-12-25
 
 - docker-compose 端口默认绑定从 `127.0.0.1:18321` 改为 **`0.0.0.0:18321`**（装完直接 `http://服务器IP:18321/` 就能访问，不用先配 nginx）

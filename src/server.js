@@ -20,6 +20,10 @@ function printBanner(config, store) {
   else if (state.source === 'db') passwordLine = '管理密码：已在后台改过（忘了就设 RESET_ADMIN_PASSWORD=1 重启一次重置）';
   else if (state.source === 'env') passwordLine = '管理密码：由环境变量 ADMIN_TOKEN 指定';
   else passwordLine = `管理密码：${config.adminToken}   ← 默认密码，登录后请到后台「修改密码」改掉`;
+  // 环境变量设了 ADMIN_TOKEN，但后台改过密码（以后台为准）→ 提示一下，免得以为 env 不生效是 bug
+  if (state.source === 'db' && !config.adminUsingDefaultToken) {
+    passwordLine += '；注意：环境变量 ADMIN_TOKEN 已被后台密码覆盖，不生效';
+  }
 
   console.log(line);
   console.log(`  awaLink v${APP_VERSION} 已启动`);

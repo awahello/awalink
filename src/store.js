@@ -76,7 +76,7 @@ export class LinkStore {
            OR (max_clicks IS NOT NULL AND clicks >= max_clicks AND COALESCE(last_click_at, created_at) < ?)`,
     );
     // settings 表（后台密码等）
-    this.stmtGetSetting = this.db.prepare('SELECT value FROM settings WHERE key = ?');
+    this.stmtGetSetting = this.db.prepare('SELECT value, updated_at FROM settings WHERE key = ?');
     this.stmtSetSetting = this.db.prepare(
       `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -185,6 +185,12 @@ export class LinkStore {
   getSetting(key) {
     const row = this.stmtGetSetting.get(key);
     return row ? row.value : undefined;
+  }
+
+  /** 带修改时间的设置项（admin-cli status 用）：{ value, updatedAt } 或 undefined */
+  getSettingRow(key) {
+    const row = this.stmtGetSetting.get(key);
+    return row ? { value: row.value, updatedAt: Number(row.updated_at) } : undefined;
   }
 
   setSetting(key, value, now) {
