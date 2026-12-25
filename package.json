@@ -1,6 +1,6 @@
 {
   "name": "awalink",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "一次性 / 限时短链跳转服务：点开就跳到目标页面，按次数或时间自动失效",
   "type": "module",

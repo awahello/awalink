@@ -291,6 +291,7 @@ test('管理接口：默认令牌 awalink；ADMIN_TOKEN 可改；off 关闭；�
     const meta = await (await fetch(`${s1.base}/api/meta`)).json();
     assert.equal(meta.adminEnabled, true);
     assert.equal(meta.adminUsingDefaultToken, true);
+    assert.equal(meta.adminTokenSource, 'default');
   } finally {
     await s1.close();
   }
@@ -470,6 +471,7 @@ test('/api/meta 返回的参数与配置一致', async () => {
     assert.equal(meta.minTtlSeconds, 30);
     assert.equal(meta.adminEnabled, true); // 默认令牌 awalink 生效中
     assert.equal(meta.adminUsingDefaultToken, true);
+    assert.equal(meta.adminTokenSource, 'default');
     assert.ok(meta.maxTtlSeconds >= meta.minTtlSeconds);
   } finally {
     await s.close();
@@ -516,6 +518,11 @@ test('后台修改密码：改完旧密码作废、新密码生效，库里只�
     const listing = await ok.json();
     assert.equal(listing.tokenSource, 'db');
     assert.equal(listing.usingDefaultToken, false);
+
+    // /api/meta 也变成 db 来源（登录页提示用）
+    const metaAfter = await (await fetch(`${s.base}/api/meta`)).json();
+    assert.equal(metaAfter.adminTokenSource, 'db');
+    assert.equal(metaAfter.adminUsingDefaultToken, false);
 
     // 太短 → 400
     const short = await fetch(`${s.base}/api/admin/password`, {

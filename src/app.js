@@ -388,6 +388,7 @@ export function createApp({ config, store, now = Date.now }) {
         maxTargetLength: MAX_TARGET_LENGTH,
         adminEnabled: admin.source !== 'off',
         adminUsingDefaultToken: admin.source === 'default',
+        adminTokenSource: admin.source, // off / default / env / db（登录页用来提示「服务端当前密码是哪来的」）
       }, {}, head);
     }
 
@@ -476,6 +477,7 @@ export function createApp({ config, store, now = Date.now }) {
         return sendJson(res, 400, { error: 'invalid_input', message: '这个密码会被当成「关闭管理接口」，请换一个' });
       }
       store.setSetting(SETTING_ADMIN_TOKEN, hashPassword(next), t);
+      console.log('[awalink] 管理密码已在后台修改（新密码立即生效，旧密码作废）');
       return sendJson(res, 200, { ok: true, tokenSource: 'db' });
     }
 

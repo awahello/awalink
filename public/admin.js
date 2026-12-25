@@ -31,6 +31,7 @@
     passwordOk: $('password-ok'),
     passwordSubmit: $('password-submit'),
     tokenSourceNote: $('token-source-note'),
+    serverHint: $('server-password-hint'),
   };
 
   let token = '';
@@ -237,21 +238,24 @@
       els.gate.hidden = true;
     } catch (err) {
       if (err.status === 401) {
-        // 令牌不对：回到输入页
+        // 令牌不对：回到输入页，并刷新「服务端当前密码来源」提示
         token = '';
         try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* 忽略 */ }
         els.panel.hidden = true;
         els.gate.hidden = false;
         showGateError('管理令牌不正确');
+        refreshServerHint();
       } else if (err.status === 403) {
         showGateError('管理接口已关闭（ADMIN_TOKEN=off）');
         els.panel.hidden = true;
         els.gate.hidden = false;
+        refreshServerHint();
       } else if (err.status === 429) {
         // 令牌猜错太多次被限流
         showGateError(err.message || '尝试太频繁，请稍后再试');
         els.panel.hidden = true;
         els.gate.hidden = false;
+        refreshServerHint();
       } else {
         showAdminError(err.message || '加载失败');
       }
@@ -312,6 +316,8 @@
       els.passwordOk.hidden = false;
       els.defaultWarn.hidden = true;
       renderTokenSource('db');
+      els.serverHint.textContent = '服务端当前密码：后台「修改管理密码」设置的密码';
+      refreshServerHint();
     } catch (err) {
       if (err.status === 401) {
         // 当前令牌已经不对了（比如别处改过密码）：回登录页
@@ -341,8 +347,24 @@
     els.passwordOk.hidden = true;
   });
 
+  // ---------- 登录页提示：服务端当前密码是哪个来源（帮排查「改了密码怎么登不上」） ----------
+  async function refreshServerHint() {
+    try {
+      const res = await fetch('/api/meta', { cache: 'no-store' });
+      if (!res.ok) return;
+      const m = await res.json();
+      let text;
+      if (!m.adminEnabled) text = '服务端状态：管理接口已关闭（ADMIN_TOKEN=off）';
+      else if (m.adminTokenSource === 'db') text = '服务端当前密码：后台「修改管理密码」设置的密码';
+      else if (m.adminTokenSource === 'env') text = '服务端当前密码：环境变量 ADMIN_TOKEN 指定的密码';
+      else text = '服务端当前密码：默认 awalink（还没改过 / 改的没保存上）';
+      els.serverHint.textContent = text;
+    } catch { /* 拿不到就不显示，不影响登录 */ }
+  }
+
   // ---------- 启动：有存着的令牌就自动进入 ----------
   (async function boot() {
+    refreshServerHint();
     try { token = sessionStorage.getItem(TOKEN_KEY) || ''; } catch { token = ''; }
     if (token) await loadLinks();
   })();

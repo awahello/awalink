@@ -1,5 +1,13 @@
 # 更新日志
 
+## v1.1.2 — 2026-12-25
+
+- 登录页（/admin）新增「服务端当前密码来源」提示（读 /api/meta 的 adminTokenSource）：
+  默认 awalink / 环境变量 ADMIN_TOKEN / 后台设置的密码 / 管理接口已关闭 ——
+  改完密码登不上时一眼看出是「服务端还是默认密码（没保存上 / 被重置）」还是「密码输错了」
+- /api/meta 增加 `adminTokenSource`（off / default / env / db）；后台改密码成功时服务端日志打一行「管理密码已在后台修改」
+- 测试仍 53 条（补 adminTokenSource 断言）
+
 ## v1.1.1 — 2026-12-25
 
 - 版本号显示：启动横幅 `awaLink v1.1.1 已启动`；`GET /healthz` → `{ "ok": true, "version": "1.1.1" }`（升级后一眼确认版本）

@@ -241,8 +241,8 @@ POST   /api/admin/password            # 修改管理密码 { "newPassword": "新
 
 | 路径 | 说明 |
 |---|---|
-| `GET /healthz` | `{"ok":true,"version":"1.1.1"}`，Docker HEALTHCHECK 用；**升级后看 version 就知道成没成** |
-| `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、`adminEnabled`、`adminUsingDefaultToken`） |
+| `GET /healthz` | `{"ok":true,"version":"1.1.2"}`，Docker HEALTHCHECK 用；**升级后看 version 就知道成没成** |
+| `GET /api/meta` | 前端用的参数（有效期 / 次数上下限、`adminEnabled`、`adminUsingDefaultToken`、`adminTokenSource`: off/default/env/db） |
 | `GET /robots.txt` | 全站 Disallow |
 
 ---
